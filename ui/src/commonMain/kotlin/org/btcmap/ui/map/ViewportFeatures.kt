@@ -8,12 +8,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.btcmap.map.EMPTY_GEOJSON
 import org.btcmap.map.FeatureStore
+import org.btcmap.map.MAX_CACHED_FEATURES
 import org.maplibre.compose.map.MapEvent
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.StyleLoadState
@@ -60,38 +64,80 @@ fun <T : Any> rememberViewportFeatures(
         // even though its row is gone.
         store.clear()
 
-        suspend fun load() {
-            // viewport is null until the map renders its first frame. Wait for
-            // it instead of bailing, so the features around the initial camera
-            // load without the user having to move the map: the events below
-            // are replay-less, so a move that already happened (or none at all)
-            // would otherwise leave the map empty.
-            val viewport = state.viewport ?: state.awaitViewport()
-            val bounds = ViewportBounds.expand(ViewportBounds(viewport.visibleBounds))
-            val fetched = withContext(Dispatchers.Default) { latestFetch(bounds) }
-            // The store keeps everything seen so panning back does not refetch,
-            // but only the features around the current viewport are handed to the
-            // map: an ever-growing source is re-parsed and re-tiled on every
-            // camera move, and a session that has panned around would otherwise
-            // keep paying for features that are nowhere near the screen.
-            store.merge(fetched)
-            val near = store.snapshot().filterTo(mutableListOf()) { item ->
-                val (lat, lon) = latestLocationOf(item)
-                bounds.contains(lat, lon)
-            }.toSet()
-            if (near == snapshot) return
-            val json = withContext(Dispatchers.Default) { latestToGeoJson(near) }
-            snapshot = near
-            geoJson = json
-        }
+        coroutineScope {
+            // A query cannot be interrupted once the SQLite worker has started
+            // it, so cancelling it and starting another would only queue a
+            // second query behind the first. Keep one request slot instead: a
+            // move during a fetch replaces the pending request, and the latest
+            // viewport is queried after the running one finishes.
+            val requests = Channel<Unit>(Channel.CONFLATED)
 
-        load()
+            // The viewports whose features are already in the store. Panning
+            // inside one of them, or zooming out to one that was fetched whole,
+            // needs no database query at all.
+            val fetchedBounds = mutableListOf<ViewportBounds>()
 
-        // The camera reports a move end repeatedly while a gesture is still
-        // settling, so wait for a quiet moment before querying.
-        state.events.filterIsInstance<MapEvent.CameraMoveEnded>().collectLatest {
-            delay(CAMERA_SETTLE_MS)
-            load()
+            launch {
+                // The camera reports a move end repeatedly while a gesture is
+                // still settling, so wait for a quiet moment before querying.
+                state.events.filterIsInstance<MapEvent.CameraMoveEnded>().collectLatest {
+                    delay(CAMERA_SETTLE_MS)
+                    requests.trySend(Unit)
+                }
+            }
+
+            // Load the initial viewport without waiting for a camera move.
+            requests.trySend(Unit)
+
+            while (true) {
+                requests.receive()
+
+                // viewport is null until the map renders its first frame. Wait
+                // for it instead of bailing, so the features around the initial
+                // camera load without the user having to move the map.
+                val viewport = state.viewport ?: state.awaitViewport()
+                val bounds = ViewportBounds.expand(ViewportBounds(viewport.visibleBounds))
+                val covered = fetchedBounds.any { it.covers(bounds) }
+                val fetched = if (covered) {
+                    emptyList()
+                } else {
+                    val rows = withContext(Dispatchers.Default) { latestFetch(bounds) }
+                    fetchedBounds += bounds
+                    if (fetchedBounds.size > MAX_FETCHED_BOUNDS) fetchedBounds.removeAt(0)
+                    rows
+                }
+
+                // The store keeps everything seen so panning back does not
+                // refetch, but only the features around the current viewport are
+                // handed to the map: an ever-growing source is re-parsed and
+                // re-tiled on every camera move.
+                val clearsStore = fetched.isNotEmpty() && store.size + fetched.size > MAX_CACHED_FEATURES
+                store.merge(fetched)
+                if (clearsStore) {
+                    // The store dropped everything to stay bounded, so the old
+                    // coverage no longer describes what it holds.
+                    fetchedBounds.clear()
+                    fetchedBounds += bounds
+                }
+
+                // If the camera moved while the query ran, a settled request for
+                // its new bounds is already pending. Do not publish this stale
+                // viewport in the meantime.
+                val current = state.viewport
+                if (current != null) {
+                    val currentBounds = ViewportBounds.expand(ViewportBounds(current.visibleBounds))
+                    if (currentBounds != bounds) continue
+                }
+
+                val near = store.snapshot().filterTo(mutableListOf()) { item ->
+                    val (lat, lon) = latestLocationOf(item)
+                    bounds.contains(lat, lon)
+                }.toSet()
+                if (near == snapshot) continue
+                val json = withContext(Dispatchers.Default) { latestToGeoJson(near) }
+                snapshot = near
+                geoJson = json
+            }
         }
     }
 
@@ -99,3 +145,6 @@ fun <T : Any> rememberViewportFeatures(
 }
 
 internal const val CAMERA_SETTLE_MS = 200L
+
+/** How many distinct fetched viewports are remembered for coverage. */
+private const val MAX_FETCHED_BOUNDS = 32

@@ -51,6 +51,27 @@ class FeatureStoreTest {
     }
 
     @Test
+    fun merge_emptyDoesNotResetAStoreOverTheCap() {
+        val store = store(maxItems = 2)
+        store.merge(listOf(Item(1), Item(2), Item(3)))
+
+        // A covered viewport fetches nothing; that must not be mistaken for an
+        // over-cap query and drop the features already loaded.
+        Assert.assertNull(store.merge(emptyList()))
+        Assert.assertEquals(setOf(Item(1), Item(2), Item(3)), store.snapshot())
+        Assert.assertEquals(3, store.size)
+    }
+
+    @Test
+    fun merge_onlyDuplicatesDoesNotResetAStoreOverTheCap() {
+        val store = store(maxItems = 2)
+        store.merge(listOf(Item(1), Item(2), Item(3)))
+
+        Assert.assertNull(store.merge(listOf(Item(3), Item(2), Item(1))))
+        Assert.assertEquals(3, store.size)
+    }
+
+    @Test
     fun clear_dropsEverything() {
         val store = store()
         store.merge(listOf(Item(1)))

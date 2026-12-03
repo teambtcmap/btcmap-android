@@ -31,13 +31,16 @@ class FeatureStore<T>(
 
     /** The retained features, or null when [fetched] added nothing new. */
     fun merge(fetched: Collection<T>): Set<T>? = lock.withLock {
-        if (items.size + fetched.size > maxItems) {
+        // An empty merge is a no-op. In particular, it must not trip the cap
+        // below: a viewport covered by an earlier query passes no rows, and
+        // clearing the store then would hide everything that query loaded.
+        val newOnes = fetched.filter { idOf(it) !in seenIds }
+        if (newOnes.isEmpty()) return@withLock null
+
+        if (items.size + newOnes.size > maxItems) {
             seenIds.clear()
             items.clear()
         }
-
-        val newOnes = fetched.filter { idOf(it) !in seenIds }
-        if (newOnes.isEmpty()) return@withLock null
 
         seenIds.addAll(newOnes.map(idOf))
         items.addAll(newOnes)

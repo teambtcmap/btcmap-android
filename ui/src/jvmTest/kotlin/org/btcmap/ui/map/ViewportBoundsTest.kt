@@ -2,6 +2,7 @@ package org.btcmap.ui.map
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -75,6 +76,39 @@ class ViewportBoundsTest {
             .longitudeRanges()
 
         assertEquals(listOf(-180.0 to -160.0, 160.0 to 180.0), ranges)
+    }
+
+    @Test
+    fun covers_worldCoversAnyViewport() {
+        val world = bounds(south = -90.0, north = 90.0, west = -180.0, east = 180.0)
+
+        assertTrue(world.covers(bounds(south = 0.0, north = 10.0, west = 170.0, east = -170.0)))
+        assertTrue(world.covers(bounds(south = -45.0, north = 45.0, west = -10.0, east = 10.0)))
+    }
+
+    @Test
+    fun covers_aContainedViewport() {
+        val outer = bounds(south = 0.0, north = 20.0, west = 0.0, east = 40.0)
+
+        assertTrue(outer.covers(bounds(south = 5.0, north = 15.0, west = 10.0, east = 30.0)))
+    }
+
+    @Test
+    fun covers_rejectsAViewportOutsideAnyEdge() {
+        val outer = bounds(south = 0.0, north = 20.0, west = 0.0, east = 40.0)
+
+        assertFalse(outer.covers(bounds(south = -1.0, north = 15.0, west = 10.0, east = 30.0)))
+        assertFalse(outer.covers(bounds(south = 5.0, north = 21.0, west = 10.0, east = 30.0)))
+        assertFalse(outer.covers(bounds(south = 5.0, north = 15.0, west = -1.0, east = 30.0)))
+        assertFalse(outer.covers(bounds(south = 5.0, north = 15.0, west = 10.0, east = 41.0)))
+    }
+
+    @Test
+    fun covers_aViewportAroundTheAntimeridian() {
+        val outer = bounds(south = 0.0, north = 10.0, west = 170.0, east = -170.0)
+
+        assertTrue(outer.covers(bounds(south = 2.0, north = 8.0, west = 175.0, east = -175.0)))
+        assertFalse(outer.covers(bounds(south = 2.0, north = 8.0, west = 160.0, east = -175.0)))
     }
 
     private fun bounds(

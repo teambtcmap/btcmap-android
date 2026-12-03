@@ -69,6 +69,19 @@ data class ViewportBounds(
     }
 
     /**
+     * Whether every point in [other] is also in this bounds, so a viewport whose
+     * features were already fetched can be served from the store without another
+     * query.
+     */
+    fun covers(other: ViewportBounds): Boolean {
+        if (other.south < south || other.north > north) return false
+        val mine = longitudeRanges()
+        return other.longitudeRanges().all { (west, east) ->
+            mine.any { (mineWest, mineEast) -> west >= mineWest && east <= mineEast }
+        }
+    }
+
+    /**
      * The longitude range(s) that together cover this bounds, split in two when
      * it crosses the antimeridian.
      */

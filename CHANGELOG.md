@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Stop re-querying the viewport on every camera move in the web app: coalesce moves so one query runs at a time (the SQLite worker cannot cancel a running query), remember which viewports were already fetched so panning inside a loaded area or at world zoom does not hit the database again, and stop a covered move's empty merge from clearing the feature store and leaving the map empty until the next sync
 - Follow the system light/dark theme on the web startup screen and match the page background to it, so a dark-mode user no longer gets a white splash before the app loads
 - Serve a subset Material Symbols font to the web app: the full variable typeface is instanced at the default axes and subset to the icon ligature set, dropping it from 11 MB to 0.8 MB and cutting the main-thread typeface parse that stalled the first frame; rebuild it with `./devtools app bundle-web-font`
 - Seed the web app's database in much smaller batches (500 places, 25 areas, 200 comments and events), so importing the bundled snapshots no longer blocks the main thread for up to a second at a time
