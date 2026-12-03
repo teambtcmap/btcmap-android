@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
     <title>BTC Map</title>
     <style>
         html, body {
@@ -11,14 +13,26 @@
             width: 100%;
             height: 100%;
             overflow: hidden;
+            overscroll-behavior: none;
             background: #000;
+            /* The map consumes touch gestures; do not let the browser pan or
+               pinch-zoom the page instead. */
+            touch-action: none;
         }
         canvas {
             display: block;
+            touch-action: none;
         }
     </style>
 </head>
 <body>
+<script>
+    // iOS Safari ignores user-scalable=no and zooms the page on a pinch. The
+    // map handles the gesture itself, so suppress Safari's non-standard ones.
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+        document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+    }
+</script>
 <script type="application/javascript" src="btcmap.js"></script>
 </body>
 </html>
