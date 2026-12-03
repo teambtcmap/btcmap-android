@@ -40,6 +40,7 @@ Commands:
                      re-downloads)
   bundle-icons       Extract the icon-name list from the bundled Material
                      Symbols font
+  bundle-web-font    Build the subset Material Symbols font the web app loads
 EOF
 }
 
@@ -778,6 +779,12 @@ cmd_app_bundle_icons() {
   python3 bundle_icons.py "$@"
 }
 
+# Builds the subset Material Symbols font the web app loads, after the bundled
+# font is updated.
+cmd_app_bundle_web_font() {
+  python3 bundle_web_font.py "$@"
+}
+
 # Builds the wasm web app and deploys it to app.btcmap.org. The hashed wasm
 # files are immutable, but the entry point, loader, worker, SQLite wasm and the
 # offline snapshots keep stable names, so the pull zone is purged after the
@@ -1420,6 +1427,7 @@ cmd_app() {
     bundle-data) cmd_app_bundle_data "$@" ;;
     bundle-map-styles) cmd_app_bundle_map_styles "$@" ;;
     bundle-icons) cmd_app_bundle_icons "$@" ;;
+    bundle-web-font) cmd_app_bundle_web_font "$@" ;;
     help|-h|--help) print_usage_app ;;
     *) err "Unknown app command: $target"; print_usage_app; return 1 ;;
   esac

@@ -36,7 +36,7 @@ import org.btcmap.util.rethrowIfCancellation
 object BundledAreas {
     const val FILE_NAME = "bundled-areas.json"
 
-    internal const val BATCH_SIZE = 1_000
+    internal const val BATCH_SIZE = 25
 
     data class ImportResult(
         val areasImported: Long,

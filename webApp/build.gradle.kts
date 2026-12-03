@@ -49,19 +49,11 @@ kotlin {
 }
 
 /**
- * The Material Symbols typeface the icon ligatures need, shared with the Android
- * app instead of being copied into this module. The host loads it from
- * `material-symbols.ttf`, so it is served beside `index.html`.
+ * The Material Symbols subset the icon ligatures need. It is committed rather
+ * than copied from the Android font because the full variable typeface is 11 MB
+ * and parsing it stalls the browser's main thread; `bundle_web_font.py`
+ * regenerates it.
  */
-val iconFontDir = layout.buildDirectory.dir("generated/iconFont")
-
-val copyIconFont = tasks.register<Copy>("copyIconFont") {
-    from(rootProject.file("app/src/main/assets")) {
-        include("material-symbols-outlined-*.ttf")
-        rename { "material-symbols.ttf" }
-    }
-    into(iconFontDir)
-}
 
 /**
  * The same snapshots Android and desktop seed from, served to the web app so a
@@ -99,10 +91,9 @@ val copySqliteWasm = tasks.register<Copy>("copySqliteWasm") {
     into(sqliteWasmDir)
 }
 
-kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(iconFontDir)
 kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(sqliteWasmDir)
 kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(bundlesDir)
 
 tasks.named("wasmJsProcessResources") {
-    dependsOn(copyIconFont, copySqliteWasm, copyBundles)
+    dependsOn(copySqliteWasm, copyBundles)
 }

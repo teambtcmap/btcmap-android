@@ -34,7 +34,7 @@ import org.btcmap.util.rethrowIfCancellation
 object BundledComments {
     const val FILE_NAME = "bundled-comments.json"
 
-    internal const val BATCH_SIZE = 1_000
+    internal const val BATCH_SIZE = 200
 
     data class ImportResult(
         val commentsImported: Long,

@@ -33,7 +33,7 @@ import org.btcmap.util.rethrowIfCancellation
 object BundledEvents {
     const val FILE_NAME = "bundled-events.json"
 
-    internal const val BATCH_SIZE = 1_000
+    internal const val BATCH_SIZE = 200
 
     data class ImportResult(
         val eventsImported: Long,

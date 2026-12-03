@@ -44,7 +44,7 @@ object BundledPlaces {
      * Rows inserted per commit. Small enough that the map can query and draw the
      * places committed so far while the rest of the snapshot is still parsing.
      */
-    internal const val BATCH_SIZE = 5_000
+    internal const val BATCH_SIZE = 500
 
     /**
      * Where the seed records its progress in the preference table. A marker is
