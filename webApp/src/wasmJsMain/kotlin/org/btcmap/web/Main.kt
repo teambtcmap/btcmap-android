@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeViewport
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.svg.SvgDecoder
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -258,8 +260,17 @@ private class WebServices(
             )
 
             val imageLoader = ImageLoader.Builder(PlatformContext.INSTANCE)
-                .components { add(KtorNetworkFetcherFactory(http)) }
+                .components {
+                    add(KtorNetworkFetcherFactory(http))
+                    // Community icons are SVGs; the JVM hosts pick this up
+                    // through the library's service loader, the browser has to
+                    // register it explicitly.
+                    add(SvgDecoder.Factory())
+                }
                 .build()
+            // AsyncImage resolves through Coil's singleton, not through the
+            // loader passed to AppServices, so make them the same instance.
+            SingletonImageLoader.setSafe { imageLoader }
 
             val platform = WebAppPlatform(
                 db = db,
