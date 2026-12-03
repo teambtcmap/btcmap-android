@@ -57,6 +57,7 @@ import org.btcmap.settings.mapStyle
 import org.btcmap.sync.Sync
 import org.btcmap.sync.SyncManager
 import org.btcmap.ui.AppRoot
+import org.btcmap.ui.AppTheme
 import org.btcmap.ui.AppRoute
 import org.btcmap.ui.AppServices
 import org.btcmap.ui.MapStyleSpec
@@ -113,51 +114,53 @@ private fun WebApp() {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val web = loaded
-        when {
-            failure != null -> StartupMessage(title = "BTC Map", body = failure.orEmpty())
-            web == null -> Loading()
-            else -> {
-                val labels = remember(labelsVersion, web) {
-                    appLabels(
-                        strings = Strings.current(),
-                        currentStyle = web.app.settings.mapStyle,
-                        formatNumber = ::formatNumber,
-                        formatBytes = ::formatBytes,
-                        formatFeedDate = ::formatFeedDate,
+    AppTheme {
+        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            val web = loaded
+            when {
+                failure != null -> StartupMessage(title = "BTC Map", body = failure.orEmpty())
+                web == null -> Loading()
+                else -> {
+                    val labels = remember(labelsVersion, web) {
+                        appLabels(
+                            strings = Strings.current(),
+                            currentStyle = web.app.settings.mapStyle,
+                            formatNumber = ::formatNumber,
+                            formatBytes = ::formatBytes,
+                            formatFeedDate = ::formatFeedDate,
+                        )
+                    }
+                    AppRoot(
+                        services = web.app,
+                        platform = web.platform,
+                        labels = labels,
+                        startRoute = AppRoute.Map,
+                        onExit = {},
+                        openPlaceId = openPlaceId,
+                        onOpenPlaceConsumed = { openPlaceId = null },
+                        onLanguageChanged = {
+                            web.app.settings.applyLanguage()
+                            labelsVersion++
+                        },
                     )
                 }
-                AppRoot(
-                    services = web.app,
-                    platform = web.platform,
-                    labels = labels,
-                    startRoute = AppRoute.Map,
-                    onExit = {},
-                    openPlaceId = openPlaceId,
-                    onOpenPlaceConsumed = { openPlaceId = null },
-                    onLanguageChanged = {
-                        web.app.settings.applyLanguage()
-                        labelsVersion++
-                    },
-                )
             }
-        }
 
-        message?.let { text ->
-            Surface(
-                color = MaterialTheme.colorScheme.inverseSurface,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(24.dp),
-            ) {
-                Text(
-                    text = text,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+            message?.let { text ->
+                Surface(
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(24.dp),
+                ) {
+                    Text(
+                        text = text,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
             }
         }
     }

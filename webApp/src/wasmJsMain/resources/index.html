@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
     <meta name="mobile-web-app-capable" content="yes">
     <title>BTC Map</title>
     <style>
@@ -14,10 +15,16 @@
             height: 100%;
             overflow: hidden;
             overscroll-behavior: none;
-            background: #000;
+            /* Match the app theme so the first paint does not flash. */
+            background: #FBF8FF;
             /* The map consumes touch gestures; do not let the browser pan or
                pinch-zoom the page instead. */
             touch-action: none;
+        }
+        @media (prefers-color-scheme: dark) {
+            html, body {
+                background: #121318;
+            }
         }
         canvas {
             display: block;

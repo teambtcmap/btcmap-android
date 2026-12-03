@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Follow the system light/dark theme on the web startup screen and match the page background to it, so a dark-mode user no longer gets a white splash before the app loads
 - Serve a subset Material Symbols font to the web app: the full variable typeface is instanced at the default axes and subset to the icon ligature set, dropping it from 11 MB to 0.8 MB and cutting the main-thread typeface parse that stalled the first frame; rebuild it with `./devtools app bundle-web-font`
 - Seed the web app's database in much smaller batches (500 places, 25 areas, 200 comments and events), so importing the bundled snapshots no longer blocks the main thread for up to a second at a time
 - Stop mobile browsers from pinch-zooming the page in the web build: lock the viewport scale, disable touch actions on the page and canvas, and suppress Safari's gesture events, so pinch and pan go to the map
