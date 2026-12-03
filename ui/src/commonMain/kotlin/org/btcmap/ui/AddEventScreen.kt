@@ -62,18 +62,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Instant
 import org.btcmap.search.NominatimSearch
 import org.btcmap.ui.map.LocationMove
 import org.btcmap.ui.map.LocationPickerMap
 import org.btcmap.ui.map.LocationPickerPin
 import org.btcmap.ui.map.MarkerPalette
 import org.btcmap.util.rethrowIfCancellation
-import java.time.Instant as JavaInstant
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** Test tags so a test can drive the add-event form. */
 const val ADD_EVENT_NAME_TAG = "add-event-name"
@@ -189,19 +190,19 @@ typealias EventDateTimePicker = @Composable (
 /** The event field a date and time is being picked for. */
 private enum class EventField { Start, End }
 
-private val EVENT_DISPLAY_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-
-/**
- * The floating local date and time the API takes, always carrying seconds so the
- * value is unambiguous. The server infers the zone from the event's coordinates.
- */
-private val API_LOCAL_DATE_TIME: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
+private val API_LOCAL_DATE_TIME = LocalDateTime.Format {
+    date(LocalDate.Formats.ISO)
+    chars("T")
+    hour()
+    chars(":")
+    minute()
+    chars(":")
+    second()
+}
 
 /** Saves a picked wall-clock time across a configuration change as ISO text. */
 private val LOCAL_DATE_TIME_SAVER: Saver<LocalDateTime?, String> = Saver(
-    save = { it?.format(API_LOCAL_DATE_TIME) },
+    save = { it?.let(API_LOCAL_DATE_TIME::format) },
     restore = { text -> text.takeIf { it.isNotEmpty() }?.let(LocalDateTime::parse) },
 )
 
@@ -371,8 +372,8 @@ fun AddEventScreen(
                                 lon = center.second,
                                 name = name,
                                 website = website,
-                                startsAt = startsAt.format(API_LOCAL_DATE_TIME),
-                                endsAt = endsAt?.format(API_LOCAL_DATE_TIME),
+                                startsAt = API_LOCAL_DATE_TIME.format(startsAt),
+                                endsAt = endsAt?.let(API_LOCAL_DATE_TIME::format),
                                 placeOsmId = placeOsmId,
                             )
                             scope.launch {
@@ -500,14 +501,14 @@ fun AddEventForm(
     when (picking) {
         EventField.Start -> dateTimePicker(
             labels.startsAt,
-            startsAt ?: LocalDateTime.now(),
+            startsAt ?: currentLocalDateTime(),
             { startsAt = it; picking = null },
             { picking = null },
         )
 
         EventField.End -> dateTimePicker(
             labels.endsAt,
-            endsAt ?: startsAt ?: LocalDateTime.now(),
+            endsAt ?: startsAt ?: currentLocalDateTime(),
             { endsAt = it; picking = null },
             { picking = null },
         )
@@ -754,7 +755,7 @@ private fun DateTimeField(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = value?.format(EVENT_DISPLAY_FORMATTER.withAppLocale()) ?: placeholder,
+                    text = value?.localizedDateTime() ?: placeholder,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Start,
                 )
@@ -810,8 +811,12 @@ private fun AddEventSubmitted(
  */
 private fun requiredLabel(label: String): String = "$label *"
 
+/** The device-zone wall-clock time right now, the form's picker start. */
+private fun currentLocalDateTime(): LocalDateTime =
+    Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+
 private fun LocalDateTime.toUtcDateMillis(): Long =
-    toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    date.toEpochDays() * 86_400_000L
 
 /** The two stages of the combined date and time picker. */
 private enum class PickerStage { Date, Time }
@@ -869,13 +874,13 @@ private fun EventDateTimePickerDialog(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            val date = JavaInstant.ofEpochMilli(dateMillis)
-                                .atZone(ZoneOffset.UTC)
-                                .toLocalDate()
+                            val date = Instant.fromEpochMilliseconds(dateMillis)
+                                .toLocalDateTime(TimeZone.UTC)
+                                .date
                             onConfirm(
-                                LocalDateTime.of(
+                                LocalDateTime(
                                     date,
-                                    LocalTime.of(timeState.hour, timeState.minute),
+                                    LocalTime(timeState.hour, timeState.minute),
                                 ),
                             )
                         },

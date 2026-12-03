@@ -1,5 +1,6 @@
 @file:OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
 
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -33,6 +34,13 @@ kotlin {
         }
     }
 
+    // The Compose UI on the browser. MapLibre Compose 0.21.0 publishes a wasmJs
+    // artifact, so the shared screens and the map can target the web.
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser()
+    }
+
     applyDefaultHierarchyTemplate()
 
     sourceSets {
@@ -60,11 +68,8 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(libs.maplibre.compose)
-            implementation(libs.kotlinx.datetime)
+            api(libs.kotlinx.datetime)
             implementation(libs.coil.compose)
-            // QR encoding for Lightning invoices, which is plain JVM code and so
-            // runs in common.
-            implementation(libs.zxing.core)
         }
 
         androidMain.dependencies {
@@ -83,6 +88,22 @@ kotlin {
         jvmCommonMain.dependencies {
             // Pinyin for the basemap POI sheet's Chinese names.
             implementation(libs.jpinyin)
+            // QR encoding for Lightning invoices. ZXing is plain JVM code, so the
+            // web target needs its own implementation.
+            implementation(libs.zxing.core)
+        }
+
+        getByName("wasmJsMain") {
+            dependencies {
+                api(compose.runtime)
+                api(compose.ui)
+                implementation(compose.foundation)
+                implementation(compose.material3)
+                implementation(libs.androidx.sqlite)
+                implementation(libs.maplibre.compose)
+                api(libs.kotlinx.datetime)
+                implementation(libs.coil.compose)
+            }
         }
 
         jvmTest.dependencies {

@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import org.btcmap.ui.map.LocationMove
 import org.btcmap.ui.map.MarkerPalette
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -105,7 +105,7 @@ class AddEventScreenTest {
                     onBack = {},
                     map = { _, _ -> },
                     dateTimePicker = { _, _, onConfirm, _ ->
-                        Button(onClick = { onConfirm(LocalDateTime.of(2026, 9, 25, 19, 0)) }) {
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
                             Text("confirm")
                         }
                     },
@@ -148,7 +148,7 @@ class AddEventScreenTest {
                     // A stubbed picker that confirms a fixed local time instead
                     // of opening the Material dialogs.
                     dateTimePicker = { _, _, onConfirm, _ ->
-                        Button(onClick = { onConfirm(LocalDateTime.of(2026, 9, 25, 19, 0)) }) {
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
                             Text("confirm")
                         }
                     },
@@ -193,7 +193,7 @@ class AddEventScreenTest {
                     onBack = {},
                     map = { _, _ -> },
                     dateTimePicker = { _, _, onConfirm, _ ->
-                        Button(onClick = { onConfirm(LocalDateTime.of(2026, 9, 25, 19, 0)) }) {
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
                             Text("confirm")
                         }
                     },
@@ -238,7 +238,7 @@ class AddEventScreenTest {
                     onBack = {},
                     map = { moveTo, _ -> movedTo = moveTo },
                     dateTimePicker = { _, _, onConfirm, _ ->
-                        Button(onClick = { onConfirm(LocalDateTime.of(2026, 9, 25, 19, 0)) }) {
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
                             Text("confirm")
                         }
                     },

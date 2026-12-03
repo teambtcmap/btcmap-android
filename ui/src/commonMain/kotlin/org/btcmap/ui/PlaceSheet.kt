@@ -64,8 +64,6 @@ import org.btcmap.openinghours.toOpeningHours
 import org.btcmap.place.osmEditUrl
 import org.btcmap.place.osmUrl
 import org.btcmap.platform.currentLanguage
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.time.Instant
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.todayIn
@@ -694,7 +692,7 @@ private fun ButtonLabel(label: String, glyph: String?) {
 }
 
 private fun formatVerifiedAt(verifiedAt: Instant): String {
-    return verifiedAt.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    return verifiedAt.localizedDate()
 }
 
 /** True when the place has never been verified, or not within the last year. */

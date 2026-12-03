@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import coil3.ImageLoader
-import kotlinx.coroutines.Dispatchers
+import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.withContext
 import org.btcmap.imagestats.ImageLoadStats
 import org.btcmap.imagestats.ImageStatsLabels
@@ -34,7 +34,7 @@ fun ImageStatsPage(
         try {
             // Reading the caches can initialize them and touch the disk, so
             // keep it off the main thread.
-            val cache = withContext(Dispatchers.IO) {
+            val cache = withContext(ioDispatcher) {
                 ImageCacheStatsReader(imageLoader, homeDirectory).read()
             }
             sections = imageStatsSections(cache, ImageLoadStats.snapshot(), labels)

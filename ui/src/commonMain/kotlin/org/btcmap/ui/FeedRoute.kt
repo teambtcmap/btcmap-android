@@ -15,7 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.Dispatchers
+import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.withContext
 import org.btcmap.api.ActivityFeedItem
 import org.btcmap.api.getActivity
@@ -74,7 +74,7 @@ internal fun FeedRoute(
                 if (!services.settings.authorized) {
                     emptyList()
                 } else {
-                    val user = withContext(Dispatchers.IO) { services.db.user.select() }
+                    val user = withContext(ioDispatcher) { services.db.user.select() }
                     savedItemsEmpty = user == null ||
                         (user.savedAreas.isEmpty() && user.savedPlaces.isEmpty())
                     if (user == null) {

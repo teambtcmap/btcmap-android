@@ -33,8 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.time.Instant
 import org.btcmap.util.rethrowIfCancellation
 
@@ -124,7 +122,6 @@ fun NoteSheet(
     // Open at the half-expanded height the place and event sheets use, so the
     // map stays visible behind it; the user can drag it up to full screen.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    val dateFormatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     var editing by remember { mutableStateOf(false) }
     var editingIcon by remember { mutableStateOf(false) }
 
@@ -244,7 +241,7 @@ fun NoteSheet(
                 )
                 NoteInfoRow(
                     glyph = "schedule",
-                    text = labels.created(createdAt.format(dateFormatter)),
+                    text = labels.created(createdAt.localizedDate()),
                     modifier = Modifier.testTag(NOTE_SHEET_CREATED_TAG),
                 )
             }

@@ -82,6 +82,7 @@ import org.btcmap.ui.map.AreaPreviewMap
 import org.btcmap.ui.map.EventMiniMap
 import org.btcmap.ui.map.MapContextMenuLabels
 import org.btcmap.ui.map.MarkerKind
+import org.btcmap.ui.map.MapLibreOfflinePacks
 import org.btcmap.ui.map.OfflinePacks
 import org.btcmap.ui.map.SearchActions
 import org.btcmap.ui.map.categoryToken
@@ -347,7 +348,7 @@ private fun runApp() = application {
         // One offline manager per window, mirroring Android's app-scoped one: a
         // download continues across screens and is torn down with the window.
         val pixelRatio = uiScale
-        val offlinePacks = remember { OfflinePacks(pixelRatio) }
+        val offlinePacks = remember { MapLibreOfflinePacks(pixelRatio) }
         DisposableEffect(offlinePacks) { onDispose { offlinePacks.dispose() } }
         val mapHost = rememberAwtComposeMapPresentationHost(window)
         ProvideMapPresentationHost(mapHost) {

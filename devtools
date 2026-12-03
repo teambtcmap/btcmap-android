@@ -11,6 +11,7 @@ Usage:
                                    Waydroid, which boots it first if needed)
   ./devtools deploy                Build and deploy beta packages for the named platforms
   ./devtools app prepare-release   Build the release binaries for every supported platform
+  ./devtools app deploy-web        Build the wasm app and deploy it to app.btcmap.org
   ./devtools app bundle-data       Download latest places, areas, comments and events snapshots
   ./devtools app bundle-map-styles Bundle MapLibre styles, sprites and glyphs (--force re-downloads)
   ./devtools app bundle-icons      Extract the icon-name list from the bundled font
@@ -31,6 +32,8 @@ Run the app with: ./devtools run
 Commands:
   prepare-release    Build the release binaries for every supported platform
                      and stage them in the repository's release/ directory
+  deploy-web         Build the wasm web app and rsync it to app.btcmap.org,
+                     purging its pull zone cache
   bundle-data        Download latest places, areas, comments and events
                      snapshots (always refreshes)
   bundle-map-styles  Bundle MapLibre styles, sprites and glyphs (--force
@@ -355,6 +358,41 @@ purge_cdn() {
       -H "AccessKey: $key" \
       "https://api.bunny.net/purge" >/dev/null
   done
+}
+
+# Prints the pull zone id whose hostnames include $1, or nothing when the API
+# key cannot see it.
+pull_zone_id_for_hostname() {
+  local hostname="$1" key
+  key="$(bunny_api_key)" || return 1
+  curl -fsS -H "AccessKey: $key" "https://api.bunny.net/pullzone" |
+    python3 -c '
+import json
+import sys
+
+hostname = sys.argv[1]
+for zone in json.load(sys.stdin):
+    names = [h.get("Value") for h in zone.get("Hostnames") or []]
+    if hostname in names:
+        print(zone["Id"])
+        break
+' "$hostname"
+}
+
+# Purges a whole pull zone. Per-URL purges were not reliable for the custom
+# hostname the web app is served from, and a deploy changes several files at
+# once anyway.
+purge_pull_zone_for_hostname() {
+  local hostname="$1" id key
+  id="$(pull_zone_id_for_hostname "$hostname")" || return 1
+  if [ -z "$id" ]; then
+    err "the $hostname pull zone is not visible to the Bunny API key"
+    return 1
+  fi
+  key="$(bunny_api_key)" || return 1
+  echo "Purging the $hostname pull zone ($id)..."
+  curl -fsS -X POST -H "AccessKey: $key" \
+    "https://api.bunny.net/pullzone/$id/purgeCache" >/dev/null
 }
 
 # END cdn section
@@ -738,6 +776,36 @@ cmd_app_bundle_map_styles() {
 # generated `MaterialSymbolNames.kt`.
 cmd_app_bundle_icons() {
   python3 bundle_icons.py "$@"
+}
+
+# Builds the wasm web app and deploys it to app.btcmap.org. The hashed wasm
+# files are immutable, but the entry point, loader, worker, SQLite wasm and the
+# offline snapshots keep stable names, so the pull zone is purged after the
+# upload.
+cmd_app_deploy_web() {
+  assert_bunny_api_key
+  if [ -z "$(pull_zone_id_for_hostname "app.btcmap.org")" ]; then
+    err "the app.btcmap.org pull zone is not visible to the Bunny API key"
+    return 1
+  fi
+
+  echo "Building the web app..."
+  ./gradlew :webApp:wasmJsBrowserDistribution "$@"
+
+  local dist="webApp/build/dist/wasmJs/productionExecutable"
+  if [ ! -f "$dist/index.html" ]; then
+    err "the web build did not produce $dist/index.html"
+    return 1
+  fi
+
+  local dest="btcmap-api:/srv/http/app.btcmap.org/"
+  echo "Deploying to $dest..."
+  rsync -avz --delete --exclude '*.map' --chmod=D755,F644 "$dist/" "$dest"
+  ssh btcmap-api 'chown -R sheepbild:sheepbild /srv/http/app.btcmap.org'
+
+  purge_pull_zone_for_hostname "app.btcmap.org"
+
+  echo "Deployed https://app.btcmap.org/"
 }
 
 # The application id of the debug build, which is the package it installs into
@@ -1348,6 +1416,7 @@ cmd_app() {
   shift || true
   case "$target" in
     prepare-release) cmd_app_prepare_release "$@" ;;
+    deploy-web) cmd_app_deploy_web "$@" ;;
     bundle-data) cmd_app_bundle_data "$@" ;;
     bundle-map-styles) cmd_app_bundle_map_styles "$@" ;;
     bundle-icons) cmd_app_bundle_icons "$@" ;;

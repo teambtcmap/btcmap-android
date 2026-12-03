@@ -77,7 +77,7 @@ object BundledPlaces {
     suspend fun import(
         db: Database,
         onBatch: (Long) -> Unit = {},
-        openSource: () -> Source?,
+        openSource: suspend () -> Source?,
     ): ImportResult {
         val startedAt = TimeSource.Monotonic.markNow()
 

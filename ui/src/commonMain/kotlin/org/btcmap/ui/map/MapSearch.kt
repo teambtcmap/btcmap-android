@@ -1,6 +1,5 @@
 package org.btcmap.ui.map
 
-import org.btcmap.ui.runDbBlocking
 import kotlin.time.Clock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
+import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.btcmap.db.Database
@@ -130,7 +129,7 @@ fun rememberSearchResults(
         val referenceLat = camera.center.latitude
         val referenceLon = camera.center.longitude
 
-        val items = withContext(Dispatchers.IO) {
+        val items = withContext(ioDispatcher) {
             search(
                 db = db,
                 query = trimmed,
@@ -225,7 +224,7 @@ private fun AreaSearchProjection.searchBbox(): List<Double>? {
     return listOf(west, south, east, north)
 }
 
-internal fun search(
+internal suspend fun search(
     db: Database,
     query: String,
     referenceLat: Double,
@@ -234,7 +233,7 @@ internal fun search(
 ): List<SearchAdapterItem> {
     val now = Clock.System.now()
 
-    val areas = runDbBlocking { db.area.selectBySearchString(query) }.mapNotNull { area ->
+    val areas = db.area.selectBySearchString(query).mapNotNull { area ->
         val bbox = area.searchBbox()
         val center = bbox?.let { (it[1] + it[3]) / 2 to (it[0] + it[2]) / 2 }
 
@@ -251,7 +250,7 @@ internal fun search(
         }
     }
 
-    val places = runDbBlocking { db.place.selectBySearchString(query) }.mapNotNull { place ->
+    val places = db.place.selectBySearchString(query).mapNotNull { place ->
         val boosted = place.isBoosted(now)
         localMatch(
             query = query,
@@ -272,7 +271,7 @@ internal fun search(
         }
     }
 
-    val events = runDbBlocking { db.event.selectBySearchString(query) }
+    val events = db.event.selectBySearchString(query)
         .filter { it.startsAt.isUpcoming(now) }
         .mapNotNull { event ->
             localMatch(

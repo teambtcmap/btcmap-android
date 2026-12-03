@@ -30,6 +30,7 @@ import org.btcmap.io.platformFileSystem
 import org.btcmap.note.Notes
 import org.btcmap.search.NominatimSearch
 import org.btcmap.ui.ImageStatsEventListener
+import org.btcmap.ui.map.MapLibreOfflinePacks
 import org.btcmap.ui.map.OfflinePacks
 import org.btcmap.settings.apiUrl
 import org.btcmap.settings.applyLanguage
@@ -177,7 +178,7 @@ class App : Application(), SingletonImageLoader.Factory {
      * first use (a screen's main thread), because it is created through the
      * Compose map's runtime.
      */
-    internal val offlinePacks: OfflinePacks by lazy { OfflinePacks(resources.displayMetrics.density) }
+    internal val offlinePacks: OfflinePacks by lazy { MapLibreOfflinePacks(resources.displayMetrics.density) }
 
     private val defaultDb: Database by lazy {
         Database(

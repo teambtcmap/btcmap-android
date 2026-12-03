@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -839,10 +840,10 @@ private fun ManageAreasRoute(
     onOpenArea: (Area) -> Unit,
 ) {
     // Read once per visit: the cached profile's geofence is a tiny preference
-    // lookup, so blocking here is cheaper than a state that would briefly render
-    // the search before the geofence arrives.
-    val geofence = remember {
-        runDbBlocking { services.db.user.select()?.geofence ?: emptyList() }
+    // lookup. It arrives a frame later, before the screen's own area load, so
+    // the search is not briefly rendered for a restricted account.
+    val geofence by produceState(initialValue = emptyList<Long>()) {
+        value = services.db.user.select()?.geofence ?: emptyList()
     }
 
     ScreenPage(

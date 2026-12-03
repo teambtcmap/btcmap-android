@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.btcmap.account.AccountSession
@@ -127,19 +127,19 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
-        account = withContext(Dispatchers.IO) { db.user.select() }
+        account = withContext(ioDispatcher) { db.user.select() }
         loaded = true
     }
 
     /** The saved places, re-resolved against the local cache for localized names. */
     suspend fun loadSavedPlaces(): List<SavedItemUi> {
-        val saved = withContext(Dispatchers.IO) { db.user.select()?.savedPlaces ?: emptyList() }
+        val saved = withContext(ioDispatcher) { db.user.select()?.savedPlaces ?: emptyList() }
         return saved.withLocalizedPlaceNames(db).map { SavedItemUi(it.id, it.name) }
     }
 
     /** The saved areas, re-resolved against the local cache for localized names. */
     suspend fun loadSavedAreas(): List<SavedItemUi> {
-        val saved = withContext(Dispatchers.IO) { db.user.select()?.savedAreas ?: emptyList() }
+        val saved = withContext(ioDispatcher) { db.user.select()?.savedAreas ?: emptyList() }
         return saved.withLocalizedAreaNames(db).map { SavedItemUi(it.id, it.name) }
     }
 
@@ -157,7 +157,7 @@ fun ProfileScreen(
         // No cached account means no usable session; clear any leftover token
         // instead of leaving it behind, and fall back to the sign-in form.
         current == null -> LaunchedEffect(Unit) {
-            withContext(Dispatchers.IO) { settings.clearSession(db) }
+            withContext(ioDispatcher) { settings.clearSession(db) }
             onLoggedOut()
         }
 
@@ -186,7 +186,7 @@ fun ProfileScreen(
                             width = PLACE_PHOTO_THUMBNAIL_SIZE,
                             height = PLACE_PHOTO_THUMBNAIL_SIZE,
                         ),
-                        placeName = withContext(Dispatchers.IO) {
+                        placeName = withContext(ioDispatcher) {
                             db.place.selectById(image.placeId)?.getLocalizedName()
                         } ?: imagesLabels.unknownPlace(image.placeId),
                     )

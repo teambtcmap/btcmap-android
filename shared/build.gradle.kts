@@ -22,12 +22,13 @@ kotlin {
 
     jvm()
 
-    // The web target the de-JVMing and async data-layer work was for.
-    // Compile-only for now: the browser test environment downloads Node, which
-    // the repository policy blocks, and the Compose UI (which owns the map) has
-    // no Web target yet.
+    // The web target the de-JVMing and async data-layer work was for. It is
+    // packaged as a klib that `:ui` builds on; a browser host and web tests are
+    // still to come (the browser test environment downloads Node, which the
+    // repository policy blocks).
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
+        browser()
     }
 
     applyDefaultHierarchyTemplate()

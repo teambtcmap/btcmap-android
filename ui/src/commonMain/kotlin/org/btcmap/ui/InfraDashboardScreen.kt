@@ -1,8 +1,9 @@
 package org.btcmap.ui
 
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -406,10 +407,11 @@ private fun syncRunValue(run: DashboardSyncRun): String =
 private fun formatDuration(seconds: Double?): String =
     if (seconds == null) "—" else "${(seconds * 10).roundToLong() / 10.0}s"
 
-private val TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-
 private fun formatTime(raw: String?): String {
     if (raw.isNullOrBlank()) return "—"
     val instant = runCatching { Instant.parse(raw) }.getOrNull() ?: return raw
-    return instant.format(TIME_FORMATTER)
+    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
+    val hour = local.hour.toString().padStart(2, '0')
+    val minute = local.minute.toString().padStart(2, '0')
+    return "${local.date} $hour:$minute"
 }

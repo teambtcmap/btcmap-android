@@ -1,6 +1,6 @@
 package org.btcmap.ui
 
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 import org.btcmap.db.table.event.Event
 
 /**

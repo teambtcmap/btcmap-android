@@ -28,9 +28,10 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BTC Map"
+rootProject.name = "btcmap"
 
 include(":app")
 include(":shared")
 include(":ui")
 include(":desktopApp")
+include(":webApp")

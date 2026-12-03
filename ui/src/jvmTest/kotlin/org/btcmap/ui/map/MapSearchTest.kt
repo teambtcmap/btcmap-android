@@ -259,7 +259,7 @@ class MapSearchTest {
         assertTrue(results.isEmpty())
     }
 
-    private fun search(db: Database, query: String) = search(
+    private suspend fun search(db: Database, query: String) = search(
         db = db,
         query = query,
         referenceLat = referenceLat,

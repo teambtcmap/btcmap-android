@@ -46,8 +46,6 @@ import org.btcmap.offline.OfflineAreaState
 import org.btcmap.offline.OfflineBounds
 import org.btcmap.offline.OfflineRegionEstimates
 import kotlin.time.Instant
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** Test tags for the area body's sections and rows. */
 const val AREA_DESCRIPTION_TAG = "area-description"
@@ -149,11 +147,6 @@ fun AreaScreen(
     boostedMarkerColor: Color = Color(0xFFF7931A),
     modifier: Modifier = Modifier,
 ) {
-    val eventDateFormat = remember {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-    }
-    val boostDateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -206,7 +199,7 @@ fun AreaScreen(
                     glyph = "event",
                     iconTint = MaterialTheme.colorScheme.secondary,
                     title = event.name,
-                    subtitle = event.startsAt.format(eventDateFormat),
+                    subtitle = event.startsAt.localizedDateTime(),
                     tag = AREA_EVENT_CARD_TAG,
                     onClick = { onOpenEvent(event) },
                 )
@@ -220,7 +213,7 @@ fun AreaScreen(
                     glyph = place.icon,
                     iconTint = boostedMarkerColor,
                     title = place.getLocalizedName().takeIf { it.isNotBlank() },
-                    subtitle = boostSubtitle(place.boostedUntil, boostDateFormat, strings),
+                    subtitle = boostSubtitle(place.boostedUntil, strings),
                     tag = AREA_BOOSTED_CARD_TAG,
                     onClick = { onOpenPlace(place.id) },
                 )
@@ -512,10 +505,9 @@ private fun OfflineButtons(
 
 private fun boostSubtitle(
     boostedUntil: Instant?,
-    format: DateTimeFormatter,
     strings: AreaStrings,
 ): String {
-    val date = boostedUntil?.format(format) ?: return strings.boosted
+    val date = boostedUntil?.localizedDate() ?: return strings.boosted
     return strings.boostedUntil(date)
 }
 

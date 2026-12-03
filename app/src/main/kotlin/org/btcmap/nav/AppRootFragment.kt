@@ -9,7 +9,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import coil3.SingletonImageLoader
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.withContext
 import org.btcmap.account.canManageAreas
 import org.btcmap.account.isAdmin
@@ -186,7 +186,7 @@ fun SettingsPage(
     var canManageAreas by remember { mutableStateOf(false) }
     var canManagePlaceImages by remember { mutableStateOf(false) }
     LaunchedEffect(reloadKey) {
-        val user = withContext(Dispatchers.IO) {
+        val user = withContext(ioDispatcher) {
             if (!settings.authorized) {
                 null
             } else {
@@ -443,7 +443,7 @@ fun DbStatsPage(
 ) {
     var sections by remember { mutableStateOf<List<StatsSection>>(emptyList()) }
     LaunchedEffect(syncState, bundles, lastSyncStats) {
-        sections = withContext(Dispatchers.IO) {
+        sections = withContext(ioDispatcher) {
             loadDbStatsSections(db, settings.apiUrl.toString(), syncState, labels, bundles, lastSyncStats)
         }
     }
@@ -464,7 +464,7 @@ fun DbStatsPage(
     StatsGrid(sections = sections, modifier = modifier)
 }
 
-private fun loadDbStatsSections(
+private suspend fun loadDbStatsSections(
     db: Database,
     apiUrl: String,
     syncState: SyncState,
@@ -474,7 +474,7 @@ private fun loadDbStatsSections(
 ): List<StatsSection> {
     val reader = DbStatsReader(db.conn)
     val file = DatabaseFile.read(db.path)
-    val (version, tables) = runDbBlocking { reader.readUserVersion() to reader.readTables() }
+    val (version, tables) = reader.readUserVersion() to reader.readTables()
 
     return buildList {
         add(

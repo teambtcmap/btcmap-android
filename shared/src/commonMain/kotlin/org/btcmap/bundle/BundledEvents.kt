@@ -47,7 +47,7 @@ object BundledEvents {
      */
     suspend fun import(
         db: Database,
-        openSource: () -> Source?,
+        openSource: suspend () -> Source?,
     ): ImportResult {
         val startedAt = TimeSource.Monotonic.markNow()
 
