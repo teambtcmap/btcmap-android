@@ -8,10 +8,10 @@ agp = "9.4.1"
 kotlin = "2.4.21"
 # Compose Multiplatform
 # https://github.com/JetBrains/compose-multiplatform/releases
-compose-plugin = "1.12.1"
+compose-plugin = "1.13.0"
 # AndroidX Compose UI, pinned to the version Compose Multiplatform resolves for
 # the Android target (used by the instrumented test artifacts).
-androidx-compose = "1.12.1"
+androidx-compose = "1.13.0"
 # Enables suspending functions
 # https://github.com/Kotlin/kotlinx.coroutines/releases
 coroutines = "1.11.0"
@@ -72,7 +72,7 @@ okio = "3.18.2"
 atomicfu = "0.33.0"
 # MapLibre for Compose Multiplatform (shared map, Phase 3)
 # https://github.com/maplibre/maplibre-compose/releases
-maplibre-compose = "0.20.0"
+maplibre-compose = "0.21.0"
 # QR encoding for Lightning invoices, shared by every host.
 # https://github.com/zxing/zxing/releases
 zxing = "3.5.4"
@@ -130,7 +130,7 @@ maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.r
 maplibre-compose-runtime-opengl-android = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-android", version.ref = "maplibre-compose" }
 maplibre-compose-runtime-opengl-linux-x64 = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-linux-x64", version.ref = "maplibre-compose" }
 # The other desktop platforms the cross-built packages need. Note there is no
-# macOS x64 runtime: MapLibre Compose 0.20.0 publishes only arm64 natives for
+# macOS x64 runtime: MapLibre Compose 0.21.0 publishes only arm64 natives for
 # macOS, so Intel Macs cannot be supported.
 maplibre-compose-runtime-opengl-windows-x64 = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-windows-x64", version.ref = "maplibre-compose" }
 maplibre-compose-runtime-opengl-macos-arm64 = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-macos-arm64", version.ref = "maplibre-compose" }

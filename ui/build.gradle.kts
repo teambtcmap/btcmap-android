@@ -16,7 +16,10 @@ kotlin {
 
     android {
         namespace = "org.btcmap.ui"
-        compileSdk = 37
+        // MapLibre Compose 0.21.0 requires compileSdk 37.2 or later.
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 29
 
         compilerOptions {

@@ -558,15 +558,20 @@ EOF
 # Builds the Windows and macOS packages and their update site into $3 for the
 # channel in $2 (beta or release), using the Conveyor in $1. $4 optionally
 # narrows the build to a subset of the machines, as a HOCON list (e.g.
-# [windows.amd64]); empty builds every machine the config names. The channel is
-# the last path segment of the update URL baked into the packages, so installed
-# copies check only their own channel; changing it later strands the copies
-# already out there.
+# [windows.amd64]); empty builds every machine the config names. $5 optionally
+# overrides the update site URL baked into the packages; by default it is the
+# desktop site for the channel. $6 optionally sets the EXE installer's base
+# name (without `.exe`).
+#
+# The site URL is the last thing an installed copy checks for updates, so
+# changing it strands the copies already out there: keep it stable per channel.
 build_desktop_packages() {
   local conveyor="$1"
   local channel="$2"
   local out="$3"
   local machines="${4:-}"
+  local site_base="${5:-$desktop_cdn_base/$channel}"
+  local exe_basename="${6:-}"
 
   rm -rf "$out"
 
@@ -586,7 +591,12 @@ build_desktop_packages() {
   if [ -n "${CONVEYOR_PASSPHRASE:-}" ]; then
     args+=("--passphrase=env:CONVEYOR_PASSPHRASE")
   fi
-  args+=("-f" "$conf" "-Kapp.site.base-url=$desktop_cdn_base/$channel")
+  args+=("-f" "$conf" "-Kapp.site.base-url=$site_base")
+  if [ -n "$exe_basename" ]; then
+    # Conveyor bakes this name into metadata.properties and the installer stub,
+    # so the file and its references stay in step.
+    args+=("-Kapp.windows.exe-installer-basename=$exe_basename")
+  fi
   if [ -n "$machines" ]; then
     args+=("-Kapp.machines=$machines")
   fi
@@ -595,18 +605,114 @@ build_desktop_packages() {
   "$conveyor" "${args[@]}" make site --output-dir "$out"
 }
 
-# Purges every file the packaged site contains from the CDN. The names embed the
-# version and are stable only across a rebuild of the same version, so they are
-# read from the output directory rather than listed by hand.
-purge_conveyor_site() {
-  local channel="$1"
+# Purges every file a generated site contains from the CDN, reading the names
+# from the output directory because they embed the version (and so are stable
+# only across a rebuild of the same version).
+purge_site_dir() {
+  local base="$1"
   local dir="$2"
   local urls=()
   local file
   while IFS= read -r file; do
-    urls+=("$desktop_cdn_base/$channel/${file#"$dir"/}")
+    urls+=("$base/${file#"$dir"/}")
   done < <(find "$dir" -type f | sort)
   purge_cdn "${urls[@]}"
+}
+
+# The Windows beta is published beside the APKs and the AppImage under
+# /builds, with the same stable names the other betas use, instead of
+# Conveyor's versioned `btc-map-<version>-<revision>.*` files. Conveyor has no
+# setting for the MSIX name (only the EXE installer's), so this stages the site
+# with the stable name and rewrites the files that refer to the old one.
+#
+# The `.appinstaller` file is the update feed a Windows copy polls, and its own
+# URI is what Windows remembers: it keeps Conveyor's `btc-map.appinstaller`
+# name, which the installer EXE also has baked in, while its MainPackage URI
+# points at the stable `btcmap-beta.msix`. The certificate the installer trusts
+# keeps its Conveyor name too.
+prepare_windows_beta_site() {
+  local dir="$1"
+  local out="$2"
+  local msix
+
+  msix="$(find "$dir" -maxdepth 1 -name '*.x64.msix' | head -n1)"
+  if [ -z "$msix" ]; then
+    err "could not find the Windows MSIX in $dir"
+    return 1
+  fi
+  if [ ! -f "$dir/btcmap-beta.exe" ]; then
+    err "the EXE installer was not named btcmap-beta.exe (got: $(ls "$dir"/*.exe 2>/dev/null))"
+    return 1
+  fi
+
+  rm -rf "$out"
+  mkdir -p "$out"
+
+  cp "$msix" "$out/btcmap-beta.msix"
+  cp "$dir/btcmap-beta.exe" "$out/btcmap-beta.exe"
+
+  # Conveyor always writes a download page, an extra copy of its update-check
+  # helper and a PowerShell installer, but none is needed here: the page and the
+  # script were alternatives to the EXE installer, and the MSIX already carries
+  # updatecheck.exe at its root (the manifest's escape hatch points at
+  # `ms-appx:///updatecheck.exe`). Only the package, its installer, the
+  # certificate the installer trusts and the update feed are published.
+  local file
+  for file in btc-map.crt metadata.properties; do
+    cp "$dir/$file" "$out/$file"
+  done
+
+  # Point the update feed at the stable MSIX. The self URI has to name the
+  # feed's real address, or Windows rejects it as belonging elsewhere.
+  python3 - "$dir/btc-map.appinstaller" "$out/btc-map.appinstaller" "$builds_cdn_base" <<'PY'
+import re
+import sys
+
+source, dest, base = sys.argv[1:]
+xml = open(source).read()
+xml = re.sub(
+    r'(<MainPackage\b[^>]*\bUri=")[^"]*"',
+    lambda match: match.group(1) + base + '/btcmap-beta.msix"',
+    xml,
+)
+xml = re.sub(
+    r'(<AppInstaller\b[^>]*\bUri=")[^"]*"',
+    lambda match: match.group(1) + base + '/btc-map.appinstaller"',
+    xml,
+)
+with open(dest, 'w') as handle:
+    handle.write(xml)
+PY
+}
+
+# The macOS beta archive is published under /builds with a stable name too, but
+# its Sparkle appcast stays on the desktop site: that feed's URL is baked into
+# every installed copy, so moving it would strand them. Conveyor has no setting
+# for the archive name, so the versioned zip is renamed and the appcast, the
+# download page and launch.mac are rewritten to point at the stable URL.
+prepare_macos_beta_site() {
+  local dir="$1"
+  local out="$2"
+  local zip old
+
+  zip="$(find "$dir" -maxdepth 1 -name '*-mac-aarch64.zip' | head -n1)"
+  if [ -z "$zip" ]; then
+    err "could not find the macOS zip in $dir"
+    return 1
+  fi
+  old="$(basename "$zip")"
+
+  rm -rf "$out"
+  mkdir -p "$out/site"
+
+  cp "$zip" "$out/btcmap-beta-mac.zip"
+
+  local file
+  for file in appcast-aarch64.rss download.html launch.mac; do
+    sed "s#/desktop/beta/$old#/builds/btcmap-beta-mac.zip#g" \
+      "$dir/$file" > "$out/site/$file"
+  done
+  cp "$dir/icon.png" "$dir/metadata.properties" "$out/site/"
 }
 
 # END conveyor section
@@ -1010,7 +1116,9 @@ cmd_app_deploy() {
   parse_deploy_platforms "$@" || return 1
   assert_bunny_api_key
 
-  # Windows and macOS are one Conveyor build, so either flag means that build.
+  # Windows and macOS come from Conveyor, but their download sites are separate:
+  # the Windows beta lives under /builds with the other betas, while macOS keeps
+  # its own /desktop/<channel> site.
   local desktop=""
   if [ -n "$deploy_windows$deploy_macos" ]; then
     desktop=1
@@ -1055,7 +1163,8 @@ cmd_app_deploy() {
   ./gradlew "${gradle_tasks[@]}" "${gradle_properties[@]}"
 
   local appimage_out="desktopApp/build/compose/appimage/BTC-Map-x86_64.AppImage"
-  local packages_out="desktopApp/build/conveyor/beta"
+  local windows_out="desktopApp/build/conveyor/beta-windows"
+  local mac_out="desktopApp/build/conveyor/beta-mac"
   local beta_dest="$desktop_dest/beta/"
 
   if [ -n "$deploy_android" ]; then
@@ -1148,30 +1257,38 @@ JSON
     purge_cdn "$builds_cdn_base/btcmap-beta.AppImage"
   fi
 
-  if [ -n "$desktop" ]; then
-    # Conveyor builds both machines by default; narrow it to the ones asked for
-    # so a Windows- or macOS-only deploy does not build and upload the other.
-    local machines=""
-    if [ -n "$deploy_windows" ] && [ -n "$deploy_macos" ]; then
-      machines="[windows.amd64,mac.aarch64]"
-    elif [ -n "$deploy_windows" ]; then
-      machines="[windows.amd64]"
-    else
-      machines="[mac.aarch64]"
-    fi
+  if [ -n "$deploy_windows" ]; then
+    # The Windows beta lives under /builds with the APKs and the AppImage, and
+    # with the same stable names they use, so the download a link points at
+    # never changes (see prepare_windows_beta_site for the renames).
+    build_desktop_packages "$conveyor" beta "$windows_out" "[windows.amd64]" \
+      "$builds_cdn_base" "btcmap-beta"
 
-    build_desktop_packages "$conveyor" beta "$packages_out" "$machines"
+    local windows_site="$windows_out/site"
+    prepare_windows_beta_site "$windows_out" "$windows_site"
 
-    # No --delete on the site: Conveyor keeps each version's package online so it
-    # can generate deltas from it for the next one, so the older files are meant
-    # to stay. Its own versioned file names never collide.
-    rsync -avz --progress --mkpath --chmod=D755,F644 "$packages_out"/ "$beta_dest"
+    rsync -avz --progress --mkpath --chmod=D755,F644 "$windows_site"/ "$builds_dest"
+    purge_site_dir "$builds_cdn_base" "$windows_site"
+  fi
+
+  if [ -n "$deploy_macos" ]; then
+    build_desktop_packages "$conveyor" beta "$mac_out" "[mac.aarch64]"
+
+    local mac_site="$mac_out/site"
+    prepare_macos_beta_site "$mac_out" "$mac_site"
+
+    # The archive lives with the other betas; the appcast and the rest of the
+    # update site stay on the desktop site because installed apps have that feed
+    # URL baked in.
+    rsync -avz --progress --mkpath --chmod=F644 \
+      "$mac_site/btcmap-beta-mac.zip" "$builds_dest/btcmap-beta-mac.zip"
+    rsync -avz --progress --mkpath --chmod=D755,F644 "$mac_site/site/" "$beta_dest"
 
     # The part of the site whose names do not carry a version (the update
-    # metadata, the download page, the installer and the update checker) is
-    # overwritten in place, so the pull zone would keep serving its cached copy
-    # for the full max-age window unless we purge it.
-    purge_conveyor_site beta "$packages_out"
+    # metadata, the download page and the appcast) is overwritten in place, so
+    # the pull zone would keep serving its cached copy unless we purge it.
+    purge_site_dir "$desktop_cdn_base/beta" "$mac_site/site"
+    purge_cdn "$builds_cdn_base/btcmap-beta-mac.zip"
   fi
 }
 

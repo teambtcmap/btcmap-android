@@ -25,7 +25,8 @@ android {
     namespace = "org.btcmap"
 
     compileSdk {
-        version = release(37)
+        // MapLibre Compose 0.21.0 requires compileSdk 37.2 or later.
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
@@ -36,7 +37,7 @@ android {
         targetSdk {
             version = release(37)
         }
-        versionCode = 315
+        versionCode = 318
         versionName = "1.2.0"
 
         buildConfigField("long", "BUILD_TIME", "${buildTime}L")

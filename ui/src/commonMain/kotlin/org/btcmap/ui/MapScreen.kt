@@ -1466,7 +1466,8 @@ private suspend fun MapState.poiMatchingName(
     name: String,
     language: String,
 ): PoiInfo? {
-    val point = screenLocationFromPosition(Position(lon, lat)) ?: return null
+    val viewport = viewport ?: return null
+    val point = viewport.screenLocationFromPosition(Position(lon, lat)) ?: return null
     val hitBox = DpRect(
         point.x - POI_HIT_PADDING,
         point.y - POI_HIT_PADDING,
