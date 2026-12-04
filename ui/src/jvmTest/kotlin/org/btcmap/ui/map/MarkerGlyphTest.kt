@@ -1,6 +1,9 @@
 package org.btcmap.ui.map
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.createFontFamilyResolver
@@ -8,6 +11,8 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import java.io.File
+import org.junit.BeforeClass
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -19,7 +24,21 @@ import org.btcmap.ui.MATERIAL_SYMBOL_NAMES
  * measures a place's icon name against the bundled font and falls back for a
  * name the font cannot draw.
  */
+@OptIn(ExperimentalTestApi::class)
 class MarkerGlyphTest {
+
+    companion object {
+        /**
+         * The desktop text implementation is registered by the first Compose
+         * scene; without one, creating the measurer throws. Building an empty
+         * scene keeps this class runnable on its own, in any suite order.
+         */
+        @JvmStatic
+        @BeforeClass
+        fun initComposeText() {
+            runComposeUiTest { }
+        }
+    }
 
     private val density = Density(2f)
     private val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr)
@@ -36,6 +55,20 @@ class MarkerGlyphTest {
     fun fallsBackForAGlyphMissingFromTheFont() {
         val factory = factory(loadIconFont())
         assertEquals("storefront", factory.renderableGlyph("foo_bar"))
+    }
+
+    @Test
+    fun theBoostedPinUsesTheBoostedBackground() {
+        val factory = factory(loadIconFont())
+        val normal = factory.pin().toPixelMap()
+        val boosted = factory.boostedPin().toPixelMap()
+
+        // The middle of the bitmap is inside the teardrop for both variants.
+        val x = normal.width / 2
+        val y = normal.height / 2
+
+        assertEquals(Color(0xFFF7931A), normal[x, y])
+        assertEquals(Color(0xFF7B3FE4), boosted[x, y])
     }
 
     @Test

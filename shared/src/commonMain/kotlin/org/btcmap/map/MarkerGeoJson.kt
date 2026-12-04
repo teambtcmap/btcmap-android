@@ -6,10 +6,12 @@ import kotlinx.datetime.DateTimePeriod
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import org.btcmap.db.table.place.Marker
+import org.btcmap.db.table.place.MarkerCell
 
 private const val OUTDATED_AFTER_YEARS = 1
 private const val ESTIMATED_BYTES_PER_FEATURE = 320
 const val MAX_COMMENT_BADGE = 9L
+const val MERCHANT_MARKER_IMAGE_PREFIX = "merchant-marker-"
 const val EXCHANGE_MARKER_ICON_PREFIX = "marker-icon-"
 const val EVENT_MARKER_ICON_NAME = "marker-icon-event"
 const val EVENT_ICON = "event"
@@ -55,13 +57,16 @@ fun merchantMarkerImageName(
         comments > MAX_COMMENT_BADGE -> "-b9p"
         else -> "-b$comments"
     }
-    return "merchant-marker-$iconId$variant$badge"
+    return "$MERCHANT_MARKER_IMAGE_PREFIX$iconId$variant$badge"
 }
 
 fun exchangeMarkerIconImageName(iconId: String): String {
     return "$EXCHANGE_MARKER_ICON_PREFIX$iconId"
 }
 
+/**
+ * The markers as a GeoJSON collection, one feature per place.
+ */
 fun Iterable<Marker>.toMarkerGeoJson(
     now: Instant = Clock.System.now(),
     kind: String = MAP_OBJECT_KIND_MERCHANT,
@@ -70,31 +75,10 @@ fun Iterable<Marker>.toMarkerGeoJson(
     val sb = StringBuilder(sizeHint * ESTIMATED_BYTES_PER_FEATURE + 64)
 
     sb.append("{\"type\":\"FeatureCollection\",\"features\":[")
-
     forEachIndexed { index, place ->
         if (index > 0) sb.append(',')
-
-        sb.append("{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[")
-        sb.append(place.lon)
-        sb.append(',')
-        sb.append(place.lat)
-        sb.append("]},\"properties\":{\"id\":")
-        sb.append(place.id)
-        sb.append(",\"kind\":")
-        sb.appendJsonString(kind)
-        sb.append(",\"count\":1,\"iconId\":")
-        sb.appendJsonString(place.icon)
-        sb.append(",\"comments\":")
-        sb.append(place.comments)
-        sb.append(",\"boosted\":")
-        sb.append(place.isBoosted(now))
-        sb.append(",\"outdated\":")
-        sb.append(place.isOutdated(now))
-        sb.append(",\"sortKey\":")
-        sb.append(-place.lat)
-        sb.append("}}")
+        sb.appendMarkerFeature(place, kind, now)
     }
-
     sb.append("]}")
 
     return sb.toString()

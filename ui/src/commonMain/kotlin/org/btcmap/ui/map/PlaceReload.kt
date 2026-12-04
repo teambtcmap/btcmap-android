@@ -6,10 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.btcmap.db.Database
 import org.btcmap.db.table.place.Place
+import org.btcmap.platform.ioDispatcher
 
 /**
  * Re-reads [place] from [db] whenever [reloadKey] changes, so a sync that
@@ -28,7 +28,7 @@ internal fun rememberReloadedPlace(
     var current by remember(place?.id) { mutableStateOf(place) }
     LaunchedEffect(place?.id, reloadKey) {
         val id = place?.id ?: return@LaunchedEffect
-        withContext(Dispatchers.Default) { db.place.selectById(id) }?.let { current = it }
+        withContext(ioDispatcher) { db.place.selectById(id) }?.let { current = it }
     }
     return current
 }

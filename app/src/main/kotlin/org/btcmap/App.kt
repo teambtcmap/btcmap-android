@@ -8,7 +8,6 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -28,6 +27,7 @@ import org.btcmap.db.Database
 import org.btcmap.db.LegacyDatabases
 import org.btcmap.io.platformFileSystem
 import org.btcmap.note.Notes
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.search.NominatimSearch
 import org.btcmap.ui.ImageStatsEventListener
 import org.btcmap.ui.map.MapLibreOfflinePacks
@@ -61,7 +61,7 @@ class App : Application(), SingletonImageLoader.Factory {
      */
     internal val databaseReady = CompletableDeferred<Unit>()
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     val sync: Sync
         get() = Sync(api, db)
@@ -143,7 +143,7 @@ class App : Application(), SingletonImageLoader.Factory {
      * user out again.
      */
     internal suspend fun handleUnauthorized(requestToken: String?) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             if (requestToken != null) {
                 try {
                     prefs.clearSessionIfTokenMatches(db, requestToken)

@@ -33,6 +33,13 @@ import org.maplibre.spatialk.geojson.BoundingBox
 class MapLibreOfflinePacks(private val pixelRatio: Float) : OfflinePacks {
 
     private val manager = DefaultMapRuntime.instance.offlineStorage
+
+    // MapLibre's offline API is main-thread-affine: `create`/`delete` are
+    // suspending and marshal onto the runtime's own dispatcher, and
+    // `resume`/`pause` post to it, so the manager always touches the native
+    // offline regions on `Dispatchers.Main` (the runtime options leave
+    // `mainDispatcher` unset). Moving these calls to `ioDispatcher` would only
+    // add a hop, because the library switches back before doing the work.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** The observation running per area, and the pack it belongs to. */

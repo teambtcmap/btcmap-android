@@ -5,8 +5,8 @@ package org.btcmap.sync
  * finishes.
  *
  * The sync is app-scoped, so a screen that merely displays the data cannot
- * drive it and instead reacts to what actually changed: the map rebuilds its
- * viewport cache for the affected table, or reloads the area chips.
+ * drive it and instead reacts to what actually changed: the map re-queries the
+ * viewport for the affected table, or reloads the area chips.
  */
 sealed interface SyncEvent {
     data object PlacesChanged : SyncEvent

@@ -7,6 +7,8 @@ import kotlinx.datetime.isoDayNumber
 
 actual val ioDispatcher: CoroutineDispatcher = Dispatchers.Default
 
+actual val runsOnSingleThread: Boolean = true
+
 /** The single-threaded browser host keeps a plain override; null follows English. */
 actual var languageOverride: String? = null
 

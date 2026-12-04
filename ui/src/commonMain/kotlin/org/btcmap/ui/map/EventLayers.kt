@@ -88,7 +88,7 @@ internal fun EventMarkerLayers(
         id = EVENT_MARKER_LAYER_ID,
         source = source,
         filter = eventMarkerFilter(),
-        iconImage = image(MARKER_PIN_IMAGE_ID),
+        iconImage = image(EVENT_PIN_IMAGE_ID),
         iconAnchor = const(SymbolAnchor.Bottom),
         iconAllowOverlap = const(true),
         iconIgnorePlacement = const(true),

@@ -1,13 +1,13 @@
 package org.btcmap.ui.map
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -15,54 +15,49 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.btcmap.map.EMPTY_GEOJSON
-import org.btcmap.map.FeatureStore
-import org.btcmap.map.MAX_CACHED_FEATURES
+import org.btcmap.platform.ioDispatcher
+import org.btcmap.platform.runsOnSingleThread
 import org.maplibre.compose.map.MapEvent
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.StyleLoadState
 
-/** The features currently loaded for the viewport, and their GeoJSON. */
-class ViewportFeatures<T>(val snapshot: Set<T>, val geoJson: String)
-
 /**
- * Keeps a GeoJSON string up to date with the features in the map's viewport,
- * ported from the app's Viewport Views cache. The features accumulate in a
- * [FeatureStore] so panning back over an already-loaded area does not refetch
- * it. The query runs when the camera comes to rest, not on every frame.
+ * Keeps the rows fetched for the map's viewport up to date while the camera
+ * moves.
+ *
+ * Only the visible bounds are queried: an expanded box would fetch several
+ * times the objects the map can draw, and a pan re-queries anyway.
  */
 @Composable
-fun <T : Any> rememberViewportFeatures(
+fun <T : Any> rememberViewportData(
     state: MapState,
     /**
-     * Bumped by the host when the synced data behind these features changed, so
-     * the viewport is queried again instead of being left stale until the next
+     * Bumped by the host when the synced data behind these rows changed, so the
+     * viewport is queried again instead of being left stale until the next
      * camera move.
      */
     reloadKey: Int = 0,
-    idOf: (T) -> Long,
-    /** Latitude and longitude of a feature, to keep only the ones near the map. */
-    locationOf: (T) -> Pair<Double, Double>,
-    toGeoJson: (Set<T>) -> String,
+    /**
+     * Whether the kind is on the map. A hidden kind is not queried: the query
+     * scans the rows in view, and asking for something that cannot be drawn
+     * only queues work in front of the kinds the user is waiting for.
+     */
+    enabled: Boolean = true,
     fetch: suspend (ViewportBounds) -> List<T>,
-): ViewportFeatures<T> {
-    val latestToGeoJson by rememberUpdatedState(toGeoJson)
+): State<Set<T>> {
     val latestFetch by rememberUpdatedState(fetch)
-    val latestLocationOf by rememberUpdatedState(locationOf)
 
-    val store = remember { FeatureStore(idOf) }
-    var snapshot by remember { mutableStateOf<Set<T>>(emptySet()) }
-    var geoJson by remember { mutableStateOf(EMPTY_GEOJSON) }
+    // A State rather than the value: reading it in the screen's composition
+    // would recompose the whole screen on every viewport update, which on the
+    // browser is most of a frame and leaves the map waiting behind it.
+    val snapshot = remember { mutableStateOf<Set<T>>(emptySet()) }
 
-    LaunchedEffect(state, state.style.loadState, reloadKey) {
+    LaunchedEffect(state, state.style.loadState, reloadKey, enabled) {
+        if (!enabled) {
+            snapshot.value = emptySet()
+            return@LaunchedEffect
+        }
         if (state.style.loadState !is StyleLoadState.Ready) return@LaunchedEffect
-
-        // A reload means the synced data behind these features changed, and a
-        // row may have been deleted (a tombstone). The store only ever merges
-        // fetched rows, so drop it and rebuild the viewport from the database;
-        // otherwise a deleted feature would linger in the store and stay drawn
-        // even though its row is gone.
-        store.clear()
 
         coroutineScope {
             // A query cannot be interrupted once the SQLite worker has started
@@ -72,15 +67,42 @@ fun <T : Any> rememberViewportFeatures(
             // viewport is queried after the running one finishes.
             val requests = Channel<Unit>(Channel.CONFLATED)
 
-            // The viewports whose features are already in the store. Panning
-            // inside one of them, or zooming out to one that was fetched whole,
-            // needs no database query at all.
-            val fetchedBounds = mutableListOf<ViewportBounds>()
+            launch {
+                // A drag moves the camera for as long as the finger is down, and
+                // a fling can keep it gliding for seconds after the release, so
+                // waiting for it to stop would leave the map bare for the whole
+                // gesture. Keep fetching while it moves: the features reach the
+                // map as it pans, and the query on the move end only fills the
+                // last stretch.
+                //
+                // A single-threaded host pays for every publish on the thread
+                // the map draws with, so it asks less often: one at a time
+                // instead of building a backlog that the pin the user is
+                // waiting for ends up behind.
+                val interval = if (runsOnSingleThread) {
+                    CAMERA_PREFETCH_SINGLE_THREAD_MS
+                } else {
+                    CAMERA_PREFETCH_MS
+                }
+                while (true) {
+                    if (state.isCameraMoving) {
+                            requests.trySend(Unit)
+                        delay(interval)
+                    } else {
+                        delay(CAMERA_SETTLE_POLL_MS)
+                    }
+                }
+            }
 
             launch {
-                // The camera reports a move end repeatedly while a gesture is
-                // still settling, so wait for a quiet moment before querying.
                 state.events.filterIsInstance<MapEvent.CameraMoveEnded>().collectLatest {
+                    // A wheel zoom reports its move end as the animation starts,
+                    // and a gesture can report one per step, so the event alone
+                    // does not mean the camera has stopped. Wait for it to stop,
+                    // then for a quiet moment, so the query is for the viewport
+                    // the user is looking at instead of one the camera has
+                    // already left.
+                    while (state.isCameraMoving) delay(CAMERA_SETTLE_POLL_MS)
                     delay(CAMERA_SETTLE_MS)
                     requests.trySend(Unit)
                 }
@@ -96,55 +118,44 @@ fun <T : Any> rememberViewportFeatures(
                 // for it instead of bailing, so the features around the initial
                 // camera load without the user having to move the map.
                 val viewport = state.viewport ?: state.awaitViewport()
-                val bounds = ViewportBounds.expand(ViewportBounds(viewport.visibleBounds))
-                val covered = fetchedBounds.any { it.covers(bounds) }
-                val fetched = if (covered) {
-                    emptyList()
-                } else {
-                    val rows = withContext(Dispatchers.Default) { latestFetch(bounds) }
-                    fetchedBounds += bounds
-                    if (fetchedBounds.size > MAX_FETCHED_BOUNDS) fetchedBounds.removeAt(0)
-                    rows
-                }
+                val bounds = ViewportBounds(viewport.visibleBounds)
+                val rows = withContext(ioDispatcher) { latestFetch(bounds) }
 
-                // The store keeps everything seen so panning back does not
-                // refetch, but only the features around the current viewport are
-                // handed to the map: an ever-growing source is re-parsed and
-                // re-tiled on every camera move.
-                val clearsStore = fetched.isNotEmpty() && store.size + fetched.size > MAX_CACHED_FEATURES
-                store.merge(fetched)
-                if (clearsStore) {
-                    // The store dropped everything to stay bounded, so the old
-                    // coverage no longer describes what it holds.
-                    fetchedBounds.clear()
-                    fetchedBounds += bounds
-                }
-
-                // If the camera moved while the query ran, a settled request for
-                // its new bounds is already pending. Do not publish this stale
-                // viewport in the meantime.
+                // The camera may have moved while the query ran. While it is
+                // still moving the next request corrects this one, and showing
+                // the pins that did arrive beats leaving the map bare mid-pan;
+                // once it has stopped, only an exact match is published.
                 val current = state.viewport
-                if (current != null) {
-                    val currentBounds = ViewportBounds.expand(ViewportBounds(current.visibleBounds))
-                    if (currentBounds != bounds) continue
+                val moved = current != null && ViewportBounds(current.visibleBounds) != bounds
+                if (moved) {
+                    // Drop it and wait for the next refresh: asking again right
+                    // away would spawn a query per completion, and the worker
+                    // would spend its time on viewports the camera has left.
+                    continue
                 }
 
-                val near = store.snapshot().filterTo(mutableListOf()) { item ->
-                    val (lat, lon) = latestLocationOf(item)
-                    bounds.contains(lat, lon)
-                }.toSet()
-                if (near == snapshot) continue
-                val json = withContext(Dispatchers.Default) { latestToGeoJson(near) }
-                snapshot = near
-                geoJson = json
+                val near = rows.toSet()
+                if (near == snapshot.value) continue
+                snapshot.value = near
             }
         }
     }
 
-    return ViewportFeatures(snapshot, geoJson)
+    return snapshot
 }
 
-internal const val CAMERA_SETTLE_MS = 200L
+/** How long the camera has to stay still before its viewport is queried. */
+internal const val CAMERA_SETTLE_MS = 50L
 
-/** How many distinct fetched viewports are remembered for coverage. */
-private const val MAX_FETCHED_BOUNDS = 32
+/** How often a moving camera is re-checked while waiting for it to stop. */
+private const val CAMERA_SETTLE_POLL_MS = 20L
+
+/** How often the viewport is refreshed while the camera is being moved. */
+private const val CAMERA_PREFETCH_MS = 120L
+
+/**
+ * The same on a host where the map shares the one thread: each publish costs a
+ * sizeable slice of a frame there, and asking for them faster than that builds
+ * a backlog instead of producing pins.
+ */
+private const val CAMERA_PREFETCH_SINGLE_THREAD_MS = 400L

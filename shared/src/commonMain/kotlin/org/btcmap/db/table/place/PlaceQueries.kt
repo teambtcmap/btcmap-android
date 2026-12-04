@@ -9,6 +9,8 @@ import org.btcmap.db.bindInstant
 import org.btcmap.db.bindInstantOrNull
 import org.btcmap.db.escapeLikePattern
 import org.btcmap.db.getInstantOrNull
+import org.btcmap.db.getLongOrNull
+import org.btcmap.db.getTextOrNull
 import kotlin.time.Instant
 
 /**
@@ -18,40 +20,74 @@ import kotlin.time.Instant
  */
 private const val MAX_QUERY_VARIABLES = 900
 
+/** The columns [PlaceQueries.insert] writes, in binding order. */
+private val INSERT_COLUMNS = listOf(
+    ID, UPDATED_AT, LAT, LON, ICON, NAME, LOCALIZED_NAME, VERIFIED_AT, ADDRESS,
+    OPENING_HOURS, PHONE, WEBSITE, EMAIL, TWITTER, FACEBOOK, INSTAGRAM, LINE,
+    REQUIRED_APP_URL, BOOSTED_UNTIL, COMMENTS, TELEGRAM, OSM_ID, DELETED_AT,
+)
+
+/**
+ * How many rows go into one INSERT: SQLite takes 999 variables by default, and
+ * the statement binds one per column per row.
+ */
+private const val INSERT_ROWS_PER_STATEMENT = MAX_QUERY_VARIABLES / 23
+
+/** `(?1, ?2, …), (?24, …)` for [count] rows of [INSERT_COLUMNS]. */
+private fun placeholders(count: Int): String = buildString {
+    for (row in 0 until count) {
+        if (row > 0) append(',')
+        append('(')
+        for (column in 1..INSERT_COLUMNS.size) {
+            if (column > 1) append(',')
+            append('?').append(row * INSERT_COLUMNS.size + column)
+        }
+        append(')')
+    }
+}
+
 class PlaceQueries(private val conn: SQLiteConnection) {
     suspend fun insert(rows: List<Place>) {
-        conn.prepare(
-            """
-            INSERT OR REPLACE INTO $TABLE ($ID, $UPDATED_AT, $LAT, $LON, $ICON, $NAME, $LOCALIZED_NAME, $VERIFIED_AT, $ADDRESS, $OPENING_HOURS, $PHONE, $WEBSITE, $EMAIL, $TWITTER, $FACEBOOK, $INSTAGRAM, $LINE, $REQUIRED_APP_URL, $BOOSTED_UNTIL, $COMMENTS, $TELEGRAM, $OSM_ID, $DELETED_AT)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23);
-            """
-        ).use { stmt ->
-            rows.forEach { row ->
-                stmt.bindLong(1, row.id)
-                stmt.bindInstant(2, row.updatedAt)
-                stmt.bindDouble(3, row.lat)
-                stmt.bindDouble(4, row.lon)
-                stmt.bindText(5, row.icon)
-                stmt.bindTextOrNull(6, row.name)
-                stmt.bindJsonObjectOrNull(7, row.localizedName)
-                stmt.bindInstantOrNull(8, row.verifiedAt)
-                stmt.bindTextOrNull(9, row.address)
-                stmt.bindTextOrNull(10, row.openingHours)
-                stmt.bindTextOrNull(11, row.phone)
-                stmt.bindHttpUrlOrNull(12, row.website)
-                stmt.bindTextOrNull(13, row.email)
-                stmt.bindHttpUrlOrNull(14, row.twitter)
-                stmt.bindHttpUrlOrNull(15, row.facebook)
-                stmt.bindHttpUrlOrNull(16, row.instagram)
-                stmt.bindHttpUrlOrNull(17, row.line)
-                stmt.bindHttpUrlOrNull(18, row.requiredAppUrl)
-                stmt.bindInstantOrNull(19, row.boostedUntil)
-                stmt.bindLongOrNull(20, row.comments)
-                stmt.bindHttpUrlOrNull(21, row.telegram)
-                stmt.bindTextOrNull(22, row.osmId)
-                stmt.bindInstantOrNull(23, row.deletedAt)
+        if (rows.isEmpty()) return
+
+        // A row per step means a message per row to the SQLite worker, and the
+        // whole chunk queues in front of whatever the map is asking for: on the
+        // browser a sync chunk could hold a viewport query for half a minute.
+        // Several rows per statement keep the queue short.
+        rows.chunked(INSERT_ROWS_PER_STATEMENT).forEach { chunk ->
+            conn.prepare(
+                """
+                INSERT OR REPLACE INTO $TABLE (${INSERT_COLUMNS.joinToString()})
+                VALUES ${placeholders(chunk.size)};
+                """
+            ).use { stmt ->
+                chunk.forEachIndexed { index, row ->
+                    val offset = index * INSERT_COLUMNS.size
+                    stmt.bindLong(offset + 1, row.id)
+                    stmt.bindInstant(offset + 2, row.updatedAt)
+                    stmt.bindDouble(offset + 3, row.lat)
+                    stmt.bindDouble(offset + 4, row.lon)
+                    stmt.bindText(offset + 5, row.icon)
+                    stmt.bindTextOrNull(offset + 6, row.name)
+                    stmt.bindJsonObjectOrNull(offset + 7, row.localizedName)
+                    stmt.bindInstantOrNull(offset + 8, row.verifiedAt)
+                    stmt.bindTextOrNull(offset + 9, row.address)
+                    stmt.bindTextOrNull(offset + 10, row.openingHours)
+                    stmt.bindTextOrNull(offset + 11, row.phone)
+                    stmt.bindHttpUrlOrNull(offset + 12, row.website)
+                    stmt.bindTextOrNull(offset + 13, row.email)
+                    stmt.bindHttpUrlOrNull(offset + 14, row.twitter)
+                    stmt.bindHttpUrlOrNull(offset + 15, row.facebook)
+                    stmt.bindHttpUrlOrNull(offset + 16, row.instagram)
+                    stmt.bindHttpUrlOrNull(offset + 17, row.line)
+                    stmt.bindHttpUrlOrNull(offset + 18, row.requiredAppUrl)
+                    stmt.bindInstantOrNull(offset + 19, row.boostedUntil)
+                    stmt.bindLongOrNull(offset + 20, row.comments)
+                    stmt.bindHttpUrlOrNull(offset + 21, row.telegram)
+                    stmt.bindTextOrNull(offset + 22, row.osmId)
+                    stmt.bindInstantOrNull(offset + 23, row.deletedAt)
+                }
                 stmt.step()
-                stmt.reset()
             }
         }
     }
@@ -242,6 +278,99 @@ class PlaceQueries(private val conn: SQLiteConnection) {
                 rows.add(MarkerProjection.fromStatement(it))
             }
             return rows
+        }
+    }
+
+    /**
+     * Markers inside the box, grouped into [cellDegrees]-sized grid cells when
+     * it is positive: one row per occupied cell, with its count and centre, and
+     * the place itself when the cell holds only that one. Grouping here instead
+     * of in the app is what keeps a world view from reading and handing over
+     * every place on the planet before the first pin can be drawn.
+     *
+     * At [cellDegrees] 0 the rows come back ungrouped, one cell per place.
+     */
+    suspend fun selectMarkerCellsByBounds(
+        minLat: Double,
+        maxLat: Double,
+        minLon: Double,
+        maxLon: Double,
+        minVerifiedAt: Instant? = null,
+        cellDegrees: Double = 0.0,
+        exchanges: Boolean = false,
+    ): List<MarkerCell> {
+        if (cellDegrees <= 0.0) {
+            val rows = if (exchanges) {
+                selectExchangesByBounds(minLat, maxLat, minLon, maxLon, minVerifiedAt)
+            } else {
+                selectMerchantsByBounds(minLat, maxLat, minLon, maxLon, minVerifiedAt)
+            }
+            return rows.map { MarkerCell(count = 1, lat = it.lat, lon = it.lon, marker = it) }
+        }
+
+        val iconClause = if (exchanges) {
+            "($ICON = 'local_atm' OR $ICON = 'currency_exchange')"
+        } else {
+            "$ICON <> 'local_atm' AND $ICON <> 'currency_exchange'"
+        }
+        val whereClause = buildString {
+            append(iconClause)
+            append(" AND $DELETED_AT IS NULL")
+            append(" AND $LAT >= ?1 AND $LAT <= ?2 AND $LON >= ?3 AND $LON <= ?4")
+            if (minVerifiedAt != null) {
+                append(" AND julianday($VERIFIED_AT) >= julianday(?5)")
+            }
+        }
+        conn.prepare(
+            """
+                SELECT COUNT(*) AS n,
+                    AVG($LAT), AVG($LON),
+                    MIN($ID), MIN($ICON), MIN($COMMENTS),
+                    MIN($BOOSTED_UNTIL), MIN($REQUIRED_APP_URL), MIN($VERIFIED_AT)
+                FROM $TABLE
+                WHERE $whereClause
+                GROUP BY CAST($LAT / ?6 AS INTEGER), CAST($LON / ?6 AS INTEGER)
+                ORDER BY AVG($LAT) DESC;
+            """
+        ).use {
+            it.bindDouble(1, minLat)
+            it.bindDouble(2, maxLat)
+            it.bindDouble(3, minLon)
+            it.bindDouble(4, maxLon)
+            if (minVerifiedAt != null) {
+                it.bindText(5, minVerifiedAt.toString())
+            }
+            it.bindDouble(6, cellDegrees)
+            val cells = mutableListOf<MarkerCell>()
+            while (it.step()) {
+                val count = it.getLong(0).toInt()
+                val lat = it.getDouble(1)
+                val lon = it.getDouble(2)
+                cells.add(
+                    MarkerCell(
+                        count = count,
+                        lat = lat,
+                        lon = lon,
+                        // A one-place cell has exactly one row, so the MIN()
+                        // columns are that place's own values.
+                        marker = if (count == 1) {
+                            Marker(
+                                id = it.getLong(3),
+                                lat = lat,
+                                lon = lon,
+                                icon = it.getText(4),
+                                comments = it.getLongOrNull(5) ?: 0,
+                                boostedUntil = it.getInstantOrNull(6),
+                                requiredAppUrl = it.getTextOrNull(7),
+                                verifiedAt = it.getInstantOrNull(8),
+                            )
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+            return cells
         }
     }
 

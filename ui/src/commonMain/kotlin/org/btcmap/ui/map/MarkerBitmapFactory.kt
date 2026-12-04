@@ -26,6 +26,8 @@ import org.btcmap.map.EVENT_ICON
 import org.btcmap.map.MAX_COMMENT_BADGE
 import org.btcmap.map.isBoosted
 import org.btcmap.map.isOutdated
+import org.btcmap.platform.PlatformLock
+import org.btcmap.platform.withLock
 import org.btcmap.ui.DEFAULT_NOTE_ICON
 import org.maplibre.compose.map.ResolvedStyleImage
 import org.maplibre.compose.map.StyleImages
@@ -55,13 +57,46 @@ class MarkerBitmapFactory(
     /** The marker for a place, with its glyph, variant and comment badge. */
     fun merchantMarker(marker: Marker): ImageBitmap {
         val now = Clock.System.now()
-        return render(
-            character = marker.icon,
+        return marker(
+            icon = marker.icon,
             outdated = marker.isOutdated(now),
             boosted = marker.isBoosted(now),
             comments = marker.comments.takeIf { it > 0 },
         )
     }
+
+    /**
+     * A merchant marker from the parts an image name carries, for the style's
+     * missing-image resolver, which only has the name.
+     */
+    fun marker(icon: String, outdated: Boolean, boosted: Boolean, comments: Long?): ImageBitmap =
+        render(character = icon, outdated = outdated, boosted = boosted, comments = comments)
+
+    /** The plain pin in the palette's marker background. */
+    fun pin(): ImageBitmap = pin(palette.markerBackground)
+
+    /** The plain pin in the palette's boosted background. */
+    fun boostedPin(): ImageBitmap = pin(palette.boostedMarkerBackground)
+
+    /** A glyph image in the palette's boosted marker icon colour. */
+    fun boostedMarkerIcon(character: String): ImageBitmap =
+        icon(character, palette.boostedMarkerIcon)
+
+    /** The cluster bubble: an anti-aliased circle in the palette's marker colour. */
+    fun clusterBubble(): ImageBitmap {
+        val radiusPx = with(density) { CLUSTER_BUBBLE_RADIUS_DP.dp.toPx() }
+        val size = (radiusPx * 2).roundToInt()
+        return draw(size, size) {
+            drawCircle(
+                color = palette.markerBackground,
+                radius = radiusPx,
+                center = Offset(size / 2f, size / 2f),
+            )
+        }
+    }
+
+    /** A glyph image in the palette's marker icon colour. */
+    fun markerIcon(character: String): ImageBitmap = icon(character, palette.markerIcon)
 
     /**
      * The plain pin (the `PIN_PATH_DATA` outline) in [backgroundColor].
@@ -235,20 +270,28 @@ class MarkerBitmapFactory(
      */
     internal fun renderableGlyph(character: String?): String? {
         if (character.isNullOrEmpty() || iconFont == null) return null
-        resolvedGlyphs[character]?.let { return it }
+        return glyphLock.withLock {
+            resolvedGlyphs[character]?.let { return@withLock it }
 
-        val style = TextStyle(fontFamily = iconFont, fontSize = GLYPH_MEASURE_SIZE)
-        val em = with(density) { GLYPH_MEASURE_SIZE.toPx() }
-        val renderable = textMeasurer.measure(character, style).size.width < em * SINGLE_GLYPH_MAX_WIDTH_RATIO
-        val glyph = if (renderable) character else FALLBACK_ICON
-        resolvedGlyphs[character] = glyph
-        return glyph
+            val style = TextStyle(fontFamily = iconFont, fontSize = GLYPH_MEASURE_SIZE)
+            val em = with(density) { GLYPH_MEASURE_SIZE.toPx() }
+            val renderable = textMeasurer.measure(character, style).size.width < em * SINGLE_GLYPH_MAX_WIDTH_RATIO
+            val glyph = if (renderable) character else FALLBACK_ICON
+            resolvedGlyphs[character] = glyph
+            glyph
+        }
     }
 
+    /** The pin outline at this factory's marker size, parsed on first use. */
+    private var scaledPinPath: Path? = null
+
     private fun scaledPin(pinPx: Float): Path {
+        scaledPinPath?.let { return it }
         val scale = pinPx / PIN_VIEWPORT
         val matrix = Matrix().apply { scale(scale, scale, 1f) }
-        return PathParser().parsePathString(PIN_PATH_DATA).toPath().apply { transform(matrix) }
+        return PathParser().parsePathString(PIN_PATH_DATA).toPath()
+            .apply { transform(matrix) }
+            .also { scaledPinPath = it }
     }
 
     private companion object {
@@ -269,6 +312,9 @@ class MarkerBitmapFactory(
 
         /** The glyph each place icon name resolved to, so the measurement runs once. */
         val resolvedGlyphs = mutableMapOf<String, String>()
+
+        /** Guards [resolvedGlyphs]: bitmaps are built on a background thread. */
+        val glyphLock = PlatformLock()
 
         /** The pin outline (viewport 24x24). */
         const val PIN_PATH_DATA =

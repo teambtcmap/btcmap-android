@@ -17,12 +17,12 @@ import androidx.lifecycle.withResumed
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.ktor.client.HttpClient
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.btcmap.BuildConfig
 import org.btcmap.api.apiHttpClient
 import org.btcmap.i18n.Strings
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.update.AvailableUpdate
 import org.btcmap.update.UpdateCheck
 import org.btcmap.util.rethrowIfCancellation
@@ -70,7 +70,7 @@ class UpdateNotificationController(
                     }
 
                     try {
-                        val update = withContext(Dispatchers.IO) { fetch() }
+                        val update = withContext(ioDispatcher) { fetch() }
                         availableUpdate = update
                         checked = true
                         onUpdateAvailable(update != null)
@@ -92,7 +92,7 @@ class UpdateNotificationController(
         val strings = Strings.current()
         lifecycleOwner.lifecycleScope.launch {
             try {
-                val update = withContext(Dispatchers.IO) { fetch() }
+                val update = withContext(ioDispatcher) { fetch() }
                 availableUpdate = update
                 checked = true
                 onUpdateAvailable(update != null)
@@ -183,7 +183,7 @@ class UpdateNotificationController(
      * is the fallback when the CDN is down or serves a stale copy.
      */
     private suspend fun downloadApk(url: String, onProgress: (Double?) -> Unit): File? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
             val file = File(dir, UPDATE_APK_NAME)
             for (candidate in listOf(UpdateCheck.cdnUrl(url), url).distinct()) {

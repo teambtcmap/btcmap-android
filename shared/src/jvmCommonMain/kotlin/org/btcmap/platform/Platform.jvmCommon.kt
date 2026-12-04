@@ -9,6 +9,8 @@ import java.util.Locale
 
 actual val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
+actual val runsOnSingleThread: Boolean = false
+
 @Volatile
 actual var languageOverride: String? = null
 

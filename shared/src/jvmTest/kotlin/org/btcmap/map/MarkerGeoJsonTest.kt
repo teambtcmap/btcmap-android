@@ -4,6 +4,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.btcmap.db.table.place.Marker
+import org.btcmap.db.table.place.MarkerCell
 import org.btcmap.json.parseJson
 import org.junit.Assert
 import org.junit.Test
@@ -111,6 +112,7 @@ class MarkerGeoJsonTest {
             exchange.getValue("kind").jsonPrimitive.content,
         )
     }
+
 
     private fun marker(
         boostedUntil: Instant?,

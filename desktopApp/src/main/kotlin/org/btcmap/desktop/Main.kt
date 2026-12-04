@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +137,7 @@ import org.btcmap.sync.SyncEvent
 import org.btcmap.sync.SyncManager
 import org.btcmap.util.rethrowIfCancellation
 import org.btcmap.offline.OfflineAreaState
+import org.btcmap.settings.saveMapCamera
 import org.btcmap.settings.KEY_AUTH_TOKEN
 import org.btcmap.settings.MapColor
 import org.btcmap.settings.MapStyle
@@ -416,7 +416,7 @@ private fun runApp() = application {
                                 // Off the UI thread: the shared connection's
                                 // lock can be held by the sync, and a blocking
                                 // read here would freeze the whole window.
-                                val user = withContext(Dispatchers.IO) { db.user.select() }
+                                val user = withContext(ioDispatcher) { db.user.select() }
                                 api.getPlaceImages(id).map { image ->
                                     api.toPlacePhoto(
                                         image,
@@ -505,7 +505,7 @@ private fun runApp() = application {
                     // promotion made elsewhere is reflected.
                     LaunchedEffect(route, userVersion, syncState) {
                         if (route == Route.Map) {
-                            val user = withContext(Dispatchers.IO) { db.user.select() }
+                            val user = withContext(ioDispatcher) { db.user.select() }
                             isAdmin = user?.isAdmin() == true
                             canManageEvents = user?.canManageEvents() == true
                         }
@@ -787,11 +787,13 @@ private fun runApp() = application {
                             onCameraIdle = { camera ->
                                 // Remember the camera for the feed and for the
                                 // next launch, as Android's map route does.
-                                settings.mapCenterLat = camera.lat
-                                settings.mapCenterLon = camera.lon
-                                settings.mapZoom = camera.zoom
-                                settings.mapBearing = camera.bearing
-                                settings.mapTilt = camera.tilt
+                                settings.saveMapCamera(
+                                    lat = camera.lat,
+                                    lon = camera.lon,
+                                    zoom = camera.zoom,
+                                    bearing = camera.bearing,
+                                    tilt = camera.tilt,
+                                )
                                 mapCenterLat = camera.lat
                                 mapCenterLon = camera.lon
                             },
@@ -1315,11 +1317,11 @@ private fun runApp() = application {
                                     areaId = areaId,
                                     labels = LABELS,
                                     load = {
-                                        withContext(Dispatchers.IO) { db.area.selectById(areaId) }
+                                        withContext(ioDispatcher) { db.area.selectById(areaId) }
                                     },
                                     verify = { id, date ->
                                         api.verifyArea(id, date)
-                                        withContext(Dispatchers.IO) {
+                                        withContext(ioDispatcher) {
                                             db.area.selectById(id)?.let {
                                                 db.area.insert(listOf(it.copy(verifiedAt = date)))
                                             }
@@ -1327,7 +1329,7 @@ private fun runApp() = application {
                                     },
                                     rename = { name ->
                                         api.setAreaName(areaId, name)
-                                        withContext(Dispatchers.IO) {
+                                        withContext(ioDispatcher) {
                                             db.area.selectById(areaId)?.let {
                                                 db.area.insert(listOf(it.copy(name = name)))
                                             }
@@ -1335,7 +1337,7 @@ private fun runApp() = application {
                                     },
                                     updateDescription = { description ->
                                         api.setAreaDescription(areaId, description)
-                                        withContext(Dispatchers.IO) {
+                                        withContext(ioDispatcher) {
                                             db.area.selectById(areaId)?.let {
                                                 db.area.insert(
                                                     listOf(it.copy(description = description)),
@@ -1375,7 +1377,7 @@ private fun runApp() = application {
                                 mutableStateOf(emptyMap<String, BundleStats>())
                             }
                             LaunchedEffect(Unit) {
-                                bundles = withContext(Dispatchers.IO) {
+                                bundles = withContext(ioDispatcher) {
                                     readBundles(DATABASE_BUNDLES, ::bundledSnapshot).stats
                                 }
                             }
@@ -1684,7 +1686,7 @@ private fun DesktopAreaScreen(
     var showDeleteConfirm by remember(areaId) { mutableStateOf(false) }
 
     LaunchedEffect(areaId) {
-        val loaded = withContext(Dispatchers.IO) { db.area.selectById(areaId) }
+        val loaded = withContext(ioDispatcher) { db.area.selectById(areaId) }
         if (loaded == null) {
             missing = true
             return@LaunchedEffect

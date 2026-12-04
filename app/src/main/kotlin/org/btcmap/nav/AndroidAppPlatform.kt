@@ -13,7 +13,6 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -28,6 +27,7 @@ import org.btcmap.dbstats.DATABASE_BUNDLES
 import org.btcmap.dbstats.readBundles
 import org.btcmap.i18n.Strings
 import org.btcmap.map.UpdateNotificationController
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.place.toOsmUrl
 import org.btcmap.ui.AppPlatform
 import org.btcmap.util.userFacingMessage
@@ -157,7 +157,7 @@ class AndroidAppPlatform(
 
     override suspend fun pickPhotos(): List<ByteArray> = photoPicker()
 
-    override suspend fun loadBundles(): Map<String, BundleStats> = withContext(Dispatchers.IO) {
+    override suspend fun loadBundles(): Map<String, BundleStats> = withContext(ioDispatcher) {
         val reads = readBundles(DATABASE_BUNDLES) { fileName ->
             runCatching { activity.assets.open(fileName).source() }.getOrNull()
         }
@@ -188,7 +188,7 @@ class AndroidAppPlatform(
     private fun openDeletedPlace(placeId: Long) {
         activity.lifecycleScope.launch {
             val app = activity.applicationContext as App
-            val osmId = withContext(Dispatchers.IO) {
+            val osmId = withContext(ioDispatcher) {
                 app.db.place.selectByIdIncludingDeleted(placeId)?.osmId
                     ?: try {
                         app.api.getPlaceOsmId(placeId)

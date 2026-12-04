@@ -11,7 +11,6 @@ import androidx.lifecycle.lifecycleScope
 import coil3.SingletonImageLoader
 import kotlinx.datetime.LocalDateTime
 import kotlin.time.Instant
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.btcmap.App
@@ -22,6 +21,7 @@ import org.btcmap.auth.authTokenLabel
 import org.btcmap.databinding.AppRootFragmentBinding
 import org.btcmap.db
 import org.btcmap.db.table.event.Event
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.settings.offlineStyleFamily
 import org.btcmap.settings.offlineStyleUrl
 import org.btcmap.settings.prefs
@@ -164,7 +164,7 @@ class AppRootFragment : Fragment() {
     /** Opens [eventId], reading it from the cache or the API. */
     fun openEventById(eventId: Long) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val event = withContext(Dispatchers.IO) {
+            val event = withContext(ioDispatcher) {
                 db().event.selectById(eventId) ?: try {
                     api().getEvent(eventId).toEvent()
                 } catch (t: Throwable) {

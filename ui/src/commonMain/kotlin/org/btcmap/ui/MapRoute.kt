@@ -34,6 +34,7 @@ import org.btcmap.place.osmEditUrl
 import org.btcmap.place.osmUrl
 import org.btcmap.platform.ioDispatcher
 import org.btcmap.saved.SavedItems
+import org.btcmap.settings.saveMapCamera
 import org.btcmap.settings.apiUrl
 import org.btcmap.settings.authorized
 import org.btcmap.settings.isDark
@@ -335,11 +336,13 @@ internal fun MapRoute(
         attributionText = labels.osmAttribution,
         attributionTextColor = if (mapIsDark) Color.White else Color.Black.copy(alpha = 0.8f),
         onCameraIdle = { camera ->
-            services.settings.mapCenterLat = camera.lat
-            services.settings.mapCenterLon = camera.lon
-            services.settings.mapZoom = camera.zoom
-            services.settings.mapBearing = camera.bearing
-            services.settings.mapTilt = camera.tilt
+            services.settings.saveMapCamera(
+                lat = camera.lat,
+                lon = camera.lon,
+                zoom = camera.zoom,
+                bearing = camera.bearing,
+                tilt = camera.tilt,
+            )
         },
         onFeaturesDrawn = { platform.reportFullyDrawn() },
         placeSheet = true,

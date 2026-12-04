@@ -195,6 +195,29 @@ class Settings(
         }
     }
 
+    /**
+     * Stores several values as one transaction: on the browser every standalone
+     * write is its own commit to the file system, which costs tens of
+     * milliseconds each.
+     */
+    fun putAll(values: Map<String, String?>) {
+        if (values.isEmpty()) return
+        val db = boundDb ?: dbProvider()
+        lock.withLock {
+            values.forEach { (key, value) ->
+                if (value == null) cache.remove(key) else cache[key] = value
+            }
+        }
+        writeScope.launch {
+            db.connect()
+            db.transaction {
+                values.forEach { (key, value) ->
+                    if (value == null) db.preference.delete(key) else db.preference.upsert(key, value)
+                }
+            }
+        }
+    }
+
     fun putInt(key: String, value: Int?) {
         putString(key, value?.toString())
     }

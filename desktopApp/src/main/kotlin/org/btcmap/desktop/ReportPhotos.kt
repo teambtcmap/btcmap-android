@@ -3,6 +3,7 @@ package org.btcmap.desktop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
+import org.btcmap.platform.ioDispatcher
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.image.BufferedImage
@@ -47,7 +48,7 @@ private fun uploadPhotoPicker(
         dialog.isVisible = true
         dialog.files.toList()
     }
-    withContext(Dispatchers.IO) { files.mapNotNull(::encodeUploadPhoto) }
+    withContext(ioDispatcher) { files.mapNotNull(::encodeUploadPhoto) }
 }
 
 /**

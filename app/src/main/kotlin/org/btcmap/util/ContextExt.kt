@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.btcmap.platform.ioDispatcher
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
@@ -20,7 +20,7 @@ private const val PHOTO_JPEG_QUALITY = 85
  * [ImageDecoder] applies the source's EXIF orientation, so the result is
  * upright regardless of how the camera stored it.
  */
-suspend fun Context.encodePhoto(uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+suspend fun Context.encodePhoto(uri: Uri): ByteArray = withContext(ioDispatcher) {
     val source = ImageDecoder.createSource(contentResolver, uri)
 
     val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->

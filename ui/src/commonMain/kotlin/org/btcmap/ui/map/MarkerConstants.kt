@@ -7,6 +7,22 @@ import androidx.compose.ui.unit.dp
 const val MARKER_PIN_IMAGE_ID = "btcmap-marker"
 
 /**
+ * The style image id an event's pin is registered under. Events wear the
+ * boosted marker colours so they stand out from places and exchanges.
+ */
+const val EVENT_PIN_IMAGE_ID = "btcmap-event-marker"
+
+/**
+ * The style image id the cluster bubble is registered under. A circle layer
+ * draws a hard, stair-stepped edge on this backend, so the bubble is a bitmap
+ * like the pins, which is antialiased by the same renderer.
+ */
+const val CLUSTER_BUBBLE_IMAGE_ID = "btcmap-cluster-bubble"
+
+/** The cluster bubble's radius in dp, shared by the bitmap and its layout. */
+const val CLUSTER_BUBBLE_RADIUS_DP = 23f
+
+/**
  * The style image id a personal note's pin is registered under, one image per
  * note icon: [noteMarkerImageName] appends the icon name.
  */

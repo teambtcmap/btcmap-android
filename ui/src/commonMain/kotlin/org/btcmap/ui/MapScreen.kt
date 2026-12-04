@@ -1,6 +1,8 @@
 package org.btcmap.ui
 
 import kotlin.time.Clock
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,23 +61,20 @@ import org.btcmap.comment.commentDateFormatter
 import org.btcmap.comment.toAdapterItem
 import org.btcmap.db.Database
 import org.btcmap.platform.currentLanguage
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.db.table.event.Event
 import org.btcmap.db.table.note.Note as DbNote
 import org.btcmap.db.table.place.Place
 import org.btcmap.map.EMPTY_GEOJSON
 import org.btcmap.map.EVENT_ICON
-import org.btcmap.map.EVENT_MARKER_ICON_NAME
 import org.btcmap.map.MAP_OBJECT_KIND_EXCHANGE
 import org.btcmap.map.exchangeMarkerIconImageName
-import org.btcmap.map.mergeFeatureCollections
 import org.btcmap.util.isUpcoming
 import org.btcmap.map.MapArea
 import org.btcmap.map.markerImageName
 import org.btcmap.search.NominatimSearch
 import org.btcmap.search.SearchAdapterItem
-import org.btcmap.map.toEventGeoJson
 import org.btcmap.map.toMarkerGeoJson
-import org.btcmap.map.toNoteGeoJson
 import org.btcmap.place.isMerchant
 import org.btcmap.ui.map.AREA_CHIP_SIZE
 import org.btcmap.ui.map.AddLocationLabels
@@ -88,7 +90,6 @@ import org.btcmap.ui.map.DEFAULT_VISIBLE_MARKER_KINDS
 import org.btcmap.ui.map.FILTER_BUTTON_INSET
 import org.btcmap.ui.map.MAP_BADGE_OFFSET
 import org.btcmap.ui.map.MAP_CONTROLS_GAP
-import org.btcmap.ui.map.MARKER_PIN_IMAGE_ID
 import org.btcmap.ui.map.MapCameraState
 import org.btcmap.ui.map.MapObjectLayers
 import org.btcmap.ui.map.MarkerBitmapFactory
@@ -109,7 +110,9 @@ import org.btcmap.ui.map.rememberSearchResults
 import org.btcmap.ui.map.rememberLocationProvider
 import org.btcmap.ui.map.rememberMapAreas
 import org.btcmap.ui.map.rememberReloadedPlace
-import org.btcmap.ui.map.rememberViewportFeatures
+import org.btcmap.ui.map.mapObjectsGeoJson
+import org.btcmap.ui.map.rememberMarkerImages
+import org.btcmap.ui.map.rememberViewportData
 import org.btcmap.ui.map.setBitmap
 import org.btcmap.ui.map.toggled
 import androidx.compose.material3.Badge
@@ -129,9 +132,9 @@ import org.maplibre.compose.location.LocationTrackingEffect
 import org.maplibre.compose.location.rememberLocationState
 import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.map.MapEvent
+import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.overlay.CompassButtonStyle
 import org.maplibre.compose.overlay.DisappearingCompassButton
@@ -476,7 +479,7 @@ fun MapScreen(
         selectedComments = if (place == null) {
             emptyList()
         } else {
-            withContext(Dispatchers.Default) {
+            withContext(ioDispatcher) {
                 val formatter = commentDateFormatter()
                 db.comment.selectByPlaceId(place.id).map { it.toAdapterItem(formatter) }
             }
@@ -495,14 +498,14 @@ fun MapScreen(
                 // A place or event selection replaces any basemap POI sheet.
                 shownPoi = null
                 if (isEvent) {
-                    withContext(Dispatchers.Default) { db.event.selectById(id) }?.let { event ->
+                    withContext(ioDispatcher) { db.event.selectById(id) }?.let { event ->
                         onSelectEvent(event)
                         // The event sheet opens at the same half height a place's
                         // does, so centre and zoom to it the same way.
                         recenterOn(event.lat, event.lon)
                     }
                 } else {
-                    withContext(Dispatchers.Default) { db.place.selectById(id) }?.let {
+                    withContext(ioDispatcher) { db.place.selectById(id) }?.let {
                         selectedPlace = it
                         onPlaceSelected(it)
                         recenterOn(it.lat, it.lon)
@@ -522,7 +525,7 @@ fun MapScreen(
         } else {
             scope.launch {
                 shownPoi = null
-                withContext(Dispatchers.Default) { db.note.selectById(id) }?.let { note ->
+                withContext(ioDispatcher) { db.note.selectById(id) }?.let { note ->
                     shownNote = note
                     // The note panel opens over the map like a place's sheet, so
                     // centre and zoom to the note the same way.
@@ -544,27 +547,17 @@ fun MapScreen(
 
     // The marker layers may only be declared once their images exist in the
     // style: a layer declared earlier keeps the image it resolved as missing.
-    var imagesReady by remember { mutableStateOf(false) }
-
     // The signed-in user's notes are loaded from the database; the other kinds
     // are viewport-bound and filled in below. All visible kinds are then merged
-    // into one clustered source.
-    val noteGeoJson = remember { mutableStateOf(EMPTY_GEOJSON) }
+    // into one source.
+    var cachedNotes by remember { mutableStateOf<List<DbNote>>(emptyList()) }
     val combinedGeoJson = remember { mutableStateOf(EMPTY_GEOJSON) }
-
-    // The distinct icons the cached notes carry, so the map registers one pin
-    // image per icon in use instead of one image for every note.
-    val noteIcons = remember { mutableStateOf(emptyList<String>()) }
 
     // The signed-in user's personal notes are drawn when the notes marker kind
     // is visible. They are not viewport-bound, so every cached note is loaded;
     // the sync's NotesChanged event bumps reloadKey to refresh them.
     LaunchedEffect(reloadKey) {
-        withContext(Dispatchers.Default) {
-            val notes = db.note.selectAll()
-            noteGeoJson.value = notes.toNoteGeoJson()
-            noteIcons.value = notes.map { it.icon }.distinct()
-        }
+        cachedNotes = withContext(ioDispatcher) { db.note.selectAll() }
     }
 
     // The platform's own location provider: it resolves the Android framework or
@@ -601,7 +594,7 @@ fun MapScreen(
             badgeBackgroundColor = palette.badgeBackground,
             badgeTextColor = palette.badgeText,
             usingOpenFreeMap = usingOpenFreeMap,
-            showMarkers = imagesReady,
+            showMarkers = true,
             onMarkerClick = onMarkerClick,
             onNoteClick = onNoteClick,
         )
@@ -622,6 +615,15 @@ fun MapScreen(
                 )
             }
         }
+    }
+
+    // Every kind is grouped into the same zoom-sized cells: the database
+    // aggregates the places, and the merge below aggregates the events and
+    // notes with them, so one square never produces two overlapping bubbles.
+    // A derived state so the camera's continuous position does not recompose
+    // this screen on every pan frame: the value only changes at a zoom step.
+    val clusterCellDegrees = remember(state) {
+        derivedStateOf { markerCellDegrees(state.cameraPosition.zoom.toInt().toDouble()) }
     }
 
     // A tap that no marker layer consumed is either on a basemap POI the style
@@ -745,18 +747,24 @@ fun MapScreen(
     // never be saved.
     val currentOnCameraIdle by rememberUpdatedState(onCameraIdle)
     LaunchedEffect(state) {
-        state.events.filterIsInstance<MapEvent.CameraMoveEnded>().collect {
-            val callback = currentOnCameraIdle ?: return@collect
+        // A pan emits a move end per frame on the browser, and each save is a
+        // database write. Wait for the camera to actually settle, and only save
+        // a camera that differs from the one already stored.
+        var saved: MapCameraState? = null
+        state.events.filterIsInstance<MapEvent.CameraMoveEnded>().collectLatest {
+            val callback = currentOnCameraIdle ?: return@collectLatest
+            delay(CAMERA_SAVE_DEBOUNCE_MS)
             val camera = state.cameraPosition
-            callback(
-                MapCameraState(
-                    lat = camera.center.latitude,
-                    lon = camera.center.longitude,
-                    zoom = camera.zoom,
-                    bearing = camera.bearing,
-                    tilt = camera.pitch,
-                ),
+            val next = MapCameraState(
+                lat = camera.center.latitude,
+                lon = camera.center.longitude,
+                zoom = camera.zoom,
+                bearing = camera.bearing,
+                tilt = camera.pitch,
             )
+            if (next == saved) return@collectLatest
+            saved = next
+            callback(next)
         }
     }
 
@@ -771,7 +779,7 @@ fun MapScreen(
 
     LaunchedEffect(openPlaceId) {
         val id = openPlaceId ?: return@LaunchedEffect
-        val place = withContext(Dispatchers.Default) { db.place.selectById(id) }
+        val place = withContext(ioDispatcher) { db.place.selectById(id) }
             ?: return@LaunchedEffect
         // A deep link replaces any basemap POI sheet the map was showing.
         shownPoi = null
@@ -789,7 +797,7 @@ fun MapScreen(
     // reports back through [onPlaceSelected] and does not feed back in here.
     LaunchedEffect(Unit) {
         val id = initialPlaceId ?: return@LaunchedEffect
-        val place = withContext(Dispatchers.Default) { db.place.selectById(id) }
+        val place = withContext(ioDispatcher) { db.place.selectById(id) }
             ?: return@LaunchedEffect
         shownPoi = null
         selectedPlace = place
@@ -851,7 +859,7 @@ fun MapScreen(
         searchFocusManager.clearFocus()
         when (result) {
             is SearchAdapterItem.Place -> scope.launch {
-                withContext(Dispatchers.Default) { db.place.selectById(result.placeId) }?.let { place ->
+                withContext(ioDispatcher) { db.place.selectById(result.placeId) }?.let { place ->
                     shownPoi = null
                     selectedPlace = place
                     revealMarkerKind(if (place.isMerchant()) MarkerKind.Merchants else MarkerKind.Exchanges)
@@ -873,7 +881,7 @@ fun MapScreen(
             }
 
             is SearchAdapterItem.Event -> scope.launch {
-                withContext(Dispatchers.Default) { db.event.selectById(result.eventId) }?.let { event ->
+                withContext(ioDispatcher) { db.event.selectById(result.eventId) }?.let { event ->
                     onSelectEvent(event)
                     // Like a place search result: jump to the event and open its
                     // sheet, so it is not lost inside a cluster.
@@ -949,36 +957,47 @@ fun MapScreen(
         }
     }
 
-    val merchants = rememberViewportFeatures(
+    val merchantCells = rememberViewportData(
         state = state,
         reloadKey = reloadKey,
-        idOf = { it.id },
-        locationOf = { it.lat to it.lon },
-        toGeoJson = { it.toMarkerGeoJson() },
+        enabled = MarkerKind.Merchants in visibleMarkerKinds,
     ) { bounds ->
+        val cellDegrees = clusterCellDegrees.value
         bounds.longitudeRanges().flatMap { (minLon, maxLon) ->
-            db.place.selectMerchantsByBounds(bounds.south, bounds.north, minLon, maxLon, minVerifiedAt)
+            db.place.selectMarkerCellsByBounds(
+                minLat = bounds.south,
+                maxLat = bounds.north,
+                minLon = minLon,
+                maxLon = maxLon,
+                minVerifiedAt = minVerifiedAt,
+                cellDegrees = cellDegrees,
+            )
         }
     }
 
-    val exchanges = rememberViewportFeatures(
+    val exchangeCells = rememberViewportData(
         state = state,
         reloadKey = reloadKey,
-        idOf = { it.id },
-        locationOf = { it.lat to it.lon },
-        toGeoJson = { it.toMarkerGeoJson(kind = MAP_OBJECT_KIND_EXCHANGE) },
+        enabled = MarkerKind.Exchanges in visibleMarkerKinds,
     ) { bounds ->
+        val cellDegrees = clusterCellDegrees.value
         bounds.longitudeRanges().flatMap { (minLon, maxLon) ->
-            db.place.selectExchangesByBounds(bounds.south, bounds.north, minLon, maxLon, minVerifiedAt)
+            db.place.selectMarkerCellsByBounds(
+                minLat = bounds.south,
+                maxLat = bounds.north,
+                minLon = minLon,
+                maxLon = maxLon,
+                minVerifiedAt = minVerifiedAt,
+                cellDegrees = cellDegrees,
+                exchanges = true,
+            )
         }
     }
 
-    val events = rememberViewportFeatures(
+    val eventRows = rememberViewportData(
         state = state,
         reloadKey = reloadKey,
-        idOf = { it.id },
-        locationOf = { it.lat to it.lon },
-        toGeoJson = { it.toEventGeoJson() },
+        enabled = MarkerKind.Events in visibleMarkerKinds,
     ) { bounds ->
         val now = Clock.System.now()
         bounds.longitudeRanges().flatMap { (minLon, maxLon) ->
@@ -986,115 +1005,50 @@ fun MapScreen(
         }.filter { it.startsAt.isUpcoming(now) }
     }
 
-    LaunchedEffect(
-        merchants.geoJson,
-        exchanges.geoJson,
-        events.geoJson,
-        noteGeoJson.value,
-        visibleMarkerKinds,
-    ) {
-        combinedGeoJson.value = withContext(Dispatchers.Default) {
-            mergeFeatureCollections(
-                buildList {
-                    if (MarkerKind.Merchants in visibleMarkerKinds) add(merchants.geoJson)
-                    if (MarkerKind.Events in visibleMarkerKinds) add(events.geoJson)
-                    if (MarkerKind.Exchanges in visibleMarkerKinds) add(exchanges.geoJson)
-                    if (MarkerKind.Notes in visibleMarkerKinds) add(noteGeoJson.value)
-                },
-            )
+    // The viewport sets are read inside these effects rather than in the
+    // screen's composition: a viewport update must not recompose the whole
+    // screen, which on the browser costs most of a frame and hides the map.
+    LaunchedEffect(cachedNotes, visibleMarkerKinds) {
+        snapshotFlow {
+            Triple(merchantCells.value, exchangeCells.value, eventRows.value) to
+                clusterCellDegrees.value
+        }.collectLatest { (cells, cellDegrees) ->
+            // Building the collection is CPU-bound, so it stays on Default
+            // rather than the IO pool; on web both are the browser's thread.
+            combinedGeoJson.value = withContext(Dispatchers.Default) {
+                mapObjectsGeoJson(
+                    cellDegrees = cellDegrees,
+                    visibleKinds = visibleMarkerKinds,
+                    merchantCells = cells.first,
+                    exchangeCells = cells.second,
+                    events = cells.third,
+                    notes = cachedNotes,
+                )
+            }
         }
     }
 
-    val markersByName = remember(merchants.snapshot) {
-        val now = Clock.System.now()
-        merchants.snapshot.associateBy { it.markerImageName(now) }
-    }
-    val exchangeIcons = remember(exchanges.snapshot) { exchanges.snapshot.map { it.icon }.distinct() }
-    val hasEvents = events.snapshot.isNotEmpty()
-
-    // Reported once, on the frame after the first non-empty snapshot, so the
+    // Reported once, on the frame after the first non-empty viewport, so the
     // metric matches the map the user is waiting for rather than an empty one.
     var featuresReported by remember { mutableStateOf(false) }
-    val hasFeatures = merchants.snapshot.isNotEmpty() ||
-        exchanges.snapshot.isNotEmpty() ||
-        events.snapshot.isNotEmpty()
-    LaunchedEffect(imagesReady, hasFeatures, onFeaturesDrawn) {
+    LaunchedEffect(onFeaturesDrawn) {
         val callback = onFeaturesDrawn ?: return@LaunchedEffect
-        if (!imagesReady || !hasFeatures || featuresReported) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        featuresReported = true
-        callback()
+        snapshotFlow {
+            merchantCells.value.isNotEmpty() ||
+                exchangeCells.value.isNotEmpty() ||
+                eventRows.value.isNotEmpty()
+        }.collect { hasFeatures ->
+            if (!hasFeatures || featuresReported) return@collect
+            withFrameNanos { }
+            withFrameNanos { }
+            featuresReported = true
+            callback()
+        }
     }
 
-    val loadState = state.style.loadState
-    // The marker image names already registered in the style. Building a bitmap
-    // is not cheap (it parses the pin path, measures the glyph and paints), and
-    // a marker's name fully determines its image, so only the names the loaded
-    // features just added are built and registered. Redrawing them all on every
-    // viewport change is what froze the UI once a session had accumulated many.
-    val registeredImages = remember { mutableSetOf<String>() }
-    var imagesCachedFor by remember { mutableStateOf<BaseStyle?>(null) }
-    var imagesCachedFactory by remember { mutableStateOf<MarkerBitmapFactory?>(null) }
-
-    LaunchedEffect(
-        state,
-        factory,
-        markersByName,
-        exchangeIcons,
-        hasEvents,
-        loadState,
-        noteIcons.value,
-        baseStyle,
-    ) {
-        // A style switch drops every registered image and declares the layers
-        // afresh before the images exist, so wait until the requested style is
-        // the one actually loaded before rebuilding them.
-        if (loadState !is StyleLoadState.Ready || state.style.baseStyle != baseStyle) {
-            imagesCachedFor = null
-            return@LaunchedEffect
-        }
-
-        // A reloaded style drops the registered images, and a new palette
-        // repaints them, so rebuild everything instead of trusting the cache.
-        if (imagesCachedFor != baseStyle || imagesCachedFactory !== factory) {
-            registeredImages.clear()
-            imagesCachedFor = baseStyle
-            imagesCachedFactory = factory
-        }
-
-        // What the map currently needs, and how to draw each missing one.
-        val wanted = LinkedHashMap<String, () -> ImageBitmap>()
-        wanted[MARKER_PIN_IMAGE_ID] = { factory.pin(palette.markerBackground) }
-        noteIcons.value.forEach { icon ->
-            wanted[noteMarkerImageName(icon)] = { factory.notePin(icon) }
-        }
-        if (hasEvents) {
-            wanted[EVENT_MARKER_ICON_NAME] = { factory.icon(EVENT_ICON, palette.markerIcon) }
-        }
-        markersByName.forEach { (name, marker) ->
-            wanted[name] = { factory.merchantMarker(marker) }
-        }
-        exchangeIcons.forEach { icon ->
-            wanted[exchangeMarkerIconImageName(icon)] = { factory.icon(icon, palette.markerIcon) }
-        }
-
-        val missing = wanted.keys.filterNot { it in registeredImages }
-        if (missing.isEmpty()) return@LaunchedEffect
-
-        // Take the marker layers out for a frame so they are declared again, and
-        // so resolve the image names the loaded features added.
-        imagesReady = false
-        withFrameNanos { }
-
-        val images = state.style.images
-        missing.forEach { name ->
-            images.setBitmap(name, wanted.getValue(name)())
-            registeredImages.add(name)
-        }
-
-        imagesReady = true
-    }
+    // The style asks for a marker image by name the first time a layer needs
+    // it, so no layer has to be declared again when a new icon appears.
+    rememberMarkerImages(state, factory)
 
     AppTheme(iconFont = iconFont) {
         Box(
@@ -1480,11 +1434,26 @@ private suspend fun MapState.poiMatchingName(
 }
 
 /**
- * The zoom at which markers stop clustering: the map sources cap clustering at
- * zoom 14, so this is the first zoom where a place jumped to is shown
- * un-clustered.
+ * The zoom at which a place jumped to is shown on its own: above
+ * [MARKER_CLUSTER_MAX_ZOOM] the markers are no longer grouped into grid cells,
+ * so jumping closer than this always separates a place from its neighbours.
  */
+/** How long the camera must be still before its position is stored. */
+private const val CAMERA_SAVE_DEBOUNCE_MS = 500L
+
 private const val PLACE_MIN_ZOOM = 15.0
+
+/**
+ * The grid cell, in degrees, that markers are grouped into before they reach
+ * the map: roughly one cell per 80 screen pixels at the equator, which tracks
+ * the radius the map's own clustering used. Zero from [MARKER_CLUSTER_MAX_ZOOM]
+ * up, where every marker is drawn on its own.
+ */
+private fun markerCellDegrees(zoom: Double): Double =
+    if (zoom >= MARKER_CLUSTER_MAX_ZOOM) 0.0 else 80.0 / 2.0.pow(zoom)
+
+/** The zoom from which every marker is drawn on its own. */
+private const val MARKER_CLUSTER_MAX_ZOOM = 14.0
 
 /** The zoom the location button moves to, matching the Android map's own. */
 private const val LOCATION_ZOOM = 14.0

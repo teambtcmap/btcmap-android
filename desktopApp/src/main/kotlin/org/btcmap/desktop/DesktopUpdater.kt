@@ -1,8 +1,8 @@
 package org.btcmap.desktop
 
 import io.ktor.client.HttpClient
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.update.AvailableUpdate
 import org.btcmap.update.UpdateCheck
 import org.btcmap.util.rethrowIfCancellation
@@ -94,7 +94,7 @@ class DesktopUpdater(
     suspend fun install(
         update: AvailableUpdate,
         onProgress: (Double?) -> Unit = {},
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<Unit> = withContext(ioDispatcher) {
         try {
             val target = appImage?.toPath()?.toRealPath() ?: error("not running from an AppImage")
             if (!Files.isRegularFile(target)) error("the AppImage is gone: $target")

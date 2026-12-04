@@ -736,6 +736,56 @@ class PlaceQueriesTest {
         }
     }
 
+
+    @Test
+    fun selectMarkerCellsByBounds_groupsNearbyPlacesAndKeepsSingles() = runBlocking<Unit> {
+        val db = createDatabase()
+        db.place.insert(
+            listOf(
+                createPlace(id = 1L, lat = 10.00, lon = 20.00, icon = "local_cafe"),
+                createPlace(id = 2L, lat = 10.01, lon = 20.01, icon = "local_cafe"),
+                createPlace(id = 3L, lat = 11.50, lon = 21.50, icon = "local_cafe"),
+            ),
+        )
+
+        val cells = db.place.selectMarkerCellsByBounds(
+            minLat = 9.0,
+            maxLat = 12.0,
+            minLon = 19.0,
+            maxLon = 22.0,
+            cellDegrees = 0.5,
+        )
+
+        Assert.assertEquals(2, cells.size)
+        val cluster = cells.first { it.count == 2 }
+        Assert.assertNull(cluster.marker)
+        val single = cells.first { it.count == 1 }
+        Assert.assertEquals(3L, single.marker?.id)
+    }
+
+    @Test
+    fun selectMarkerCellsByBounds_withoutACellSizeReturnsEveryPlace() = runBlocking<Unit> {
+        val db = createDatabase()
+        db.place.insert(
+            listOf(
+                createPlace(id = 1L, lat = 10.00, lon = 20.00),
+                createPlace(id = 2L, lat = 10.01, lon = 20.01),
+            ),
+        )
+
+        val cells = db.place.selectMarkerCellsByBounds(
+            minLat = 9.0,
+            maxLat = 12.0,
+            minLon = 19.0,
+            maxLon = 22.0,
+            cellDegrees = 0.0,
+        )
+
+        Assert.assertEquals(2, cells.size)
+        Assert.assertEquals(setOf(1L, 2L), cells.map { it.marker?.id }.toSet())
+        Assert.assertTrue(cells.all { it.count == 1 })
+    }
+
     private fun createPlace(
         id: Long,
         name: String? = "Test Place",

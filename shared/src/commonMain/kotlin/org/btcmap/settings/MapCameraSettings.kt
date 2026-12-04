@@ -32,3 +32,25 @@ var Settings.mapBearing: Double
 var Settings.mapTilt: Double
     get() = getFloat("mapTilt", DEFAULT_MAP_TILT.toFloat()).toDouble()
     set(value) = putFloat("mapTilt", value.toFloat())
+
+/**
+ * Stores the whole camera as one transaction. The map calls this when the camera
+ * comes to rest, and on the browser five separate writes would be five commits.
+ */
+fun Settings.saveMapCamera(
+    lat: Double,
+    lon: Double,
+    zoom: Double,
+    bearing: Double,
+    tilt: Double,
+) {
+    putAll(
+        mapOf(
+            "mapCenterLat" to lat.toFloat().toString(),
+            "mapCenterLon" to lon.toFloat().toString(),
+            "mapZoom" to zoom.toFloat().toString(),
+            "mapBearing" to bearing.toFloat().toString(),
+            "mapTilt" to tilt.toFloat().toString(),
+        ),
+    )
+}

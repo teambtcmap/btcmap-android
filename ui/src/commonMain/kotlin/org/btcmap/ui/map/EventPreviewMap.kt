@@ -82,8 +82,11 @@ fun EventPreviewMap(
         if (loadState !is StyleLoadState.Ready) return@LaunchedEffect
         imagesReady = false
         withFrameNanos { }
-        state.style.images.setBitmap(MARKER_PIN_IMAGE_ID, factory.pin(palette.markerBackground))
-        state.style.images.setBitmap(EVENT_MARKER_ICON_NAME, factory.icon(EVENT_ICON, palette.markerIcon))
+        state.style.images.setBitmap(EVENT_PIN_IMAGE_ID, factory.boostedPin())
+        state.style.images.setBitmap(
+            EVENT_MARKER_ICON_NAME,
+            factory.boostedMarkerIcon(EVENT_ICON),
+        )
         imagesReady = true
     }
 
