@@ -88,8 +88,12 @@ val bundleAndroidAssets by tasks.registering(Copy::class) {
     from(rootProject.file("fastlane/metadata/android/en-US/images/icon.png")) {
         rename { "btc-map.png" }
     }
-    from(rootProject.file("app/src/main/assets")) {
-        include("material-symbols-*.ttf")
+    // The icon font: the subset the web build already carries (see
+    // bundle_web_font.py), not the 11 MB variable font in the Android assets.
+    // The app draws ligatures at the default axes, so the subset keeps every
+    // name it can render, and parsing 0.8 MB instead of 11 MB keeps the first
+    // frame cheap.
+    from(rootProject.file("webApp/src/wasmJsMain/resources/material-symbols.ttf")) {
         rename { "material-symbols.ttf" }
     }
     // The snapshots let the desktop seed its database offline, as Android does,

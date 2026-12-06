@@ -10,9 +10,11 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.io.files.Path
@@ -23,6 +25,7 @@ import org.maplibre.compose.util.ExperimentalMaplibreComposeApi
 import java.awt.Color as AwtColor
 import androidx.compose.ui.graphics.Color
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
@@ -42,9 +45,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import org.btcmap.account.AccountSession
 import org.btcmap.account.canManageEvents
 import org.btcmap.account.isAdmin
@@ -247,6 +252,7 @@ import org.btcmap.i18n.getLocalizedName
 import org.btcmap.map.toEventGeoJson
 import org.btcmap.search.NominatimSearch
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import okio.Source
 import okio.source
 
@@ -262,11 +268,23 @@ fun main(args: Array<String>) {
         renderScreen(screenshot.removePrefix(SCREENSHOT_ARG))
         return
     }
-    runApp()
+    // AWT paints the window and Compose's panel before the first Compose frame
+    // reaches Skiko's surface, and its default background is light. Paint it in
+    // the app background from the start, so that moment does not show as a pale
+    // frame around the still-unpainted surface.
+    javax.swing.UIManager.put("Panel.background", java.awt.Color(0x1B, 0x1B, 0x1F))
+
+    // Open the database and read the settings while the JVM and Compose are still
+    // starting up. The window is not created until this has finished (see
+    // [runApp]), so it appears with content it can draw right away instead of
+    // showing an empty window whose GL surface has not painted yet.
+    val home = DesktopHome()
+    val services = CompletableFuture.supplyAsync { createAppServices(home) }
+    runApp(home, services)
 }
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaplibreComposeApi::class)
-private fun runApp() = application {
+private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServices>) = application {
     // Compose Desktop only polls the OS theme for changes on Windows and macOS;
     // on Linux the poll is off by default, so the window would keep its
     // launch-time theme until restarted. Turn it on here so all three desktop
@@ -274,42 +292,6 @@ private fun runApp() = application {
     // isSystemInDarkTheme(), which the poll updates. It is a no-op where the
     // poll is already on (Windows and macOS).
     ComposeUiFlags.pollSystemTheme = true
-
-    val home = DesktopHome()
-    val db = home.database()
-    val settings = runBlocking { home.settings(db).apply { preload() } }
-    // Resolve the shared strings against the user's chosen language: the label
-    // values below are built lazily, so they pick this up on first use.
-    settings.applyLanguage()
-
-    // The bundled snapshots are on the classpath (see the build file), so the
-    // desktop seeds offline like Android and the first sync only fetches the
-    // delta since the snapshot was generated.
-    val api = Api(
-        httpClient = apiHttpClient(USER_AGENT),
-        baseUrl = { API_URL.toUrl() },
-        token = { settings.getString(KEY_AUTH_TOKEN, null) },
-        userAgent = USER_AGENT,
-    )
-    // The OpenStreetMap search service the map's search offers as a second
-    // group, paced to Nominatim's one request per second. Remembered so a
-    // recomposition does not rebuild it (and reset its throttle).
-    val nominatimSearch = remember { NominatimSearch.create("$USER_AGENT (https://btcmap.org)") }
-    val syncManager = SyncManager(
-        sync = { Sync(api, db) },
-        refreshUser = { AccountSession.refresh(api, db, settings) },
-        syncNotes = { Notes.sync(api, db, settings) },
-        seedPlaces = { onBatch ->
-            BundledPlaces.import(db, onBatch) { bundledSnapshot(BundledPlaces.FILE_NAME) }.placesImported
-        },
-        seedEvents = { BundledEvents.import(db) { bundledSnapshot(BundledEvents.FILE_NAME) }.eventsImported },
-        seedComments = {
-            BundledComments.import(db) { bundledSnapshot(BundledComments.FILE_NAME) }.commentsImported
-        },
-        seedAreas = { BundledAreas.import(db) { bundledSnapshot(BundledAreas.FILE_NAME) }.areasImported },
-    )
-
-    val iconFont = loadIconFont()
 
     // The map needs an app-wide cache directory, its bundled resources and, per
     // window, its GPU context, before any map is created.
@@ -319,12 +301,83 @@ private fun runApp() = application {
     }
 
     Window(
-        onCloseRequest = ::exitApplication,
+        // Halting rather than exiting: AWT tears the window down from a shutdown
+        // hook, which un-maximizes it for a frame (the resize flash on quit) and
+        // then segfaults in the map's draw, which locks Skiko's drawing surface
+        // after its X visual is already gone (XVisualIDFromVisual). Nothing needs
+        // flushing on the way out: the database commits as it goes.
+        onCloseRequest = { Runtime.getRuntime().halt(0) },
         title = "BTC Map",
         // Without this the frame falls back to AWT's Java mascot on Linux.
         icon = painterResource("btc-map.png"),
         state = rememberWindowState(placement = WindowPlacement.Maximized),
     ) {
+        // Compose composes its first frame at the window's pre-maximize size, so
+        // anything drawn before the window manager has maximized it lands in the
+        // corner of the screen. Hold the content back until the window reports
+        // the maximized state, painting only the window background meanwhile.
+        var windowMaximized by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val deadline = System.nanoTime() + 800_000_000L
+            while (
+                System.nanoTime() < deadline &&
+                window.extendedState and java.awt.Frame.MAXIMIZED_BOTH != java.awt.Frame.MAXIMIZED_BOTH
+            ) {
+                delay(10)
+            }
+            // One frame for the resize to reach the composition.
+            withFrameNanos { }
+            windowMaximized = true
+        }
+        if (!windowMaximized) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF1B1B1F)))
+            return@Window
+        }
+
+        // Skiko's surface stays black until it presents its first frame, and AWT
+        // paints the window itself before that. The window is painted in the app
+        // background, not the toolkit's default light colour, so the moment
+        // before the surface is up looks like the app rather than a glitch.
+        val windowBackground = Color(0xFF1B1B1F)
+        androidx.compose.runtime.SideEffect {
+            val awtBackground = java.awt.Color(windowBackground.red, windowBackground.green, windowBackground.blue)
+            window.background = awtBackground
+            window.contentPane.background = awtBackground
+            window.contentPane.components.forEach { it.background = awtBackground }
+        }
+
+        // The load is already running (see [main]); this only picks up its
+        // result. Composing the full UI takes close to a second, so drawing the
+        // splash first is what puts the window on screen with the first frame
+        // instead of after that composition.
+        var startupError by remember { mutableStateOf<String?>(null) }
+        val services by produceState<AppServices?>(null) {
+            val loaded = try {
+                withContext(ioDispatcher) { servicesFuture.get() }
+            } catch (t: Throwable) {
+                t.printStackTrace()
+                startupError = t.message ?: t.toString()
+                null
+            }
+            // Give the splash frame time to reach the surface before switching to
+            // the full UI: the composition of that UI takes close to a second, so
+            // without this the splash would never be the window's first frame.
+            delay(100)
+            value = loaded
+        }
+        val app = services
+        if (app == null) {
+            StartupScreen(startupError)
+            return@Window
+        }
+
+        val db = app.db
+        val settings = app.settings
+        val api = app.api
+        val nominatimSearch = app.nominatimSearch
+        val syncManager = app.syncManager
+        val iconFont = app.iconFont
+
         // Runs once the first composition has been applied — the closest thing
         // to "a window is on screen" this side of the surface can see. It is
         // what `./devtools run` waits for before it returns control (see
@@ -867,7 +920,11 @@ private fun runApp() = application {
                                                 result.fold(
                                                     onSuccess = {
                                                         if (current.restart()) {
-                                                            exitApplication()
+                                                            // The restart helper waits for this
+                                                            // process to exit before exec'ing the
+                                                            // new AppImage; halting also skips the
+                                                            // window teardown (see onCloseRequest).
+                                                            Runtime.getRuntime().halt(0)
                                                         } else {
                                                             updateError =
                                                                 STRINGS["could_not_restart_update"]
@@ -1653,6 +1710,101 @@ private fun runApp() = application {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Everything the window's content needs from the app's startup: the database,
+ * the settings and the services built on top of them. Created once, off the UI
+ * thread, once the window is already on screen (see [runApp]).
+ */
+private class AppServices(
+    val db: Database,
+    val settings: Settings,
+    val api: Api,
+    val nominatimSearch: NominatimSearch,
+    val syncManager: SyncManager,
+    val iconFont: FontFamily?,
+)
+
+/**
+ * The work that used to run before the window was created: it opens the
+ * database, preloads the settings, builds the API client and the sync manager,
+ * and resolves the icon font. It runs on [ioDispatcher], so the first frame does
+ * not wait for it.
+ */
+private fun createAppServices(home: DesktopHome): AppServices {
+    val db = home.database()
+    val settings = runBlocking { home.settings(db).apply { preload() } }
+    // Resolve the shared strings against the user's chosen language: the label
+    // values below are built lazily, so they pick this up on first use.
+    settings.applyLanguage()
+
+    // The bundled snapshots are on the classpath (see the build file), so the
+    // desktop seeds offline like Android and the first sync only fetches the
+    // delta since the snapshot was generated.
+    val api = Api(
+        httpClient = apiHttpClient(USER_AGENT),
+        baseUrl = { API_URL.toUrl() },
+        token = { settings.getString(KEY_AUTH_TOKEN, null) },
+        userAgent = USER_AGENT,
+    )
+    // The OpenStreetMap search service the map's search offers as a second
+    // group, paced to Nominatim's one request per second.
+    val nominatimSearch = NominatimSearch.create("$USER_AGENT (https://btcmap.org)")
+    val syncManager = SyncManager(
+        sync = { Sync(api, db) },
+        refreshUser = { AccountSession.refresh(api, db, settings) },
+        syncNotes = { Notes.sync(api, db, settings) },
+        seedPlaces = { onBatch ->
+            BundledPlaces.import(db, onBatch) { bundledSnapshot(BundledPlaces.FILE_NAME) }.placesImported
+        },
+        seedEvents = { BundledEvents.import(db) { bundledSnapshot(BundledEvents.FILE_NAME) }.eventsImported },
+        seedComments = {
+            BundledComments.import(db) { bundledSnapshot(BundledComments.FILE_NAME) }.commentsImported
+        },
+        seedAreas = { BundledAreas.import(db) { bundledSnapshot(BundledAreas.FILE_NAME) }.areasImported },
+    )
+
+    return AppServices(
+        db = db,
+        settings = settings,
+        api = api,
+        nominatimSearch = nominatimSearch,
+        syncManager = syncManager,
+        iconFont = loadIconFont(),
+    )
+}
+
+
+/**
+ * What the window draws until [createAppServices] finishes. It has to stay cheap
+ * and independent of the loaded state — no icon font, no shared strings, no app
+ * theme — so it can be the window's first frame and put the window on screen
+ * while the app itself is still being composed.
+ */
+@androidx.compose.runtime.Composable
+private fun StartupScreen(error: String?) {
+    val foreground = Color.White
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xFF1B1B1F)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (error == null) {
+            Image(
+                painter = painterResource("btc-map.png"),
+                contentDescription = null,
+                modifier = Modifier.size(192.dp),
+            )
+        } else {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("BTC Map could not start", color = foreground)
+                Text(error, color = foreground.copy(alpha = 0.7f))
             }
         }
     }

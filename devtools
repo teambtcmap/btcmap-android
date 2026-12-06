@@ -470,11 +470,67 @@ exec "$HERE/BTC Map" "$@"
 RUN
   chmod +x "$appdir/usr/bin/btc-map"
 
+  # The shell matches a window to a .desktop entry by its WM class. Inside the
+  # AppImage the only entry is the one in the squashfs mount, which is gone once
+  # the app quits (and whose path changes on every start), so a launcher pinned
+  # from the task list would point at a file that no longer exists. The AppRun
+  # therefore installs a copy of the entry in the user's data directory: the
+  # window then resolves through it and the pin keeps working across restarts.
   cat > "$appdir/AppRun" <<'RUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+
+# Installs (or refreshes) the user-level .desktop entry and the icon, so the
+# window is matched to a stable entry instead of the AppImage's transient mount.
+# Rewritten only when it differs, so a moved or replaced AppImage updates its
+# Exec while repeat launches write nothing. Set BTCMAP_NO_DESKTOP_INTEGRATION=1
+# to skip it and keep everything inside the mount.
+integrate_desktop_entry() {
+    [ -n "${APPIMAGE:-}" ] || return 0
+    [ "${BTCMAP_NO_DESKTOP_INTEGRATION:-}" = "1" ] && return 0
+
+    data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+    apps_dir="$data_dir/applications"
+    icon_dir="$data_dir/icons/hicolor/512x512/apps"
+    entry="$apps_dir/btc-map.desktop"
+    icon="$icon_dir/btc-map.png"
+
+    mkdir -p "$apps_dir" "$icon_dir" 2>/dev/null || return 0
+
+    if [ -f "$APPDIR/btc-map.png" ] && ! cmp -s "$APPDIR/btc-map.png" "$icon"; then
+        cp -f "$APPDIR/btc-map.png" "$icon" 2>/dev/null || :
+    fi
+
+    # Exec values are quoted and backslash-escaped per the desktop entry spec.
+    exec_path="$(printf '%s' "$APPIMAGE" | sed -e 's/[\\"$`]/\\&/g')"
+
+    # Written next to the entry and moved into place, so a concurrent start
+    # never sees a half-written file. The name has no .desktop suffix, which
+    # keeps the shell from picking it up.
+    tmp="$entry.$$"
+    cat > "$tmp" <<EOF
+[Desktop Entry]
+Type=Application
+Name=BTC Map
+Comment=Map of Bitcoin merchants
+Exec="$exec_path"
+Icon=btc-map
+Terminal=false
+Categories=Finance;Network;
+StartupWMClass=@DESKTOP_WM_CLASS@
+EOF
+    if cmp -s "$tmp" "$entry"; then
+        rm -f "$tmp"
+    else
+        mv -f "$tmp" "$entry" 2>/dev/null || rm -f "$tmp"
+    fi
+}
+
+integrate_desktop_entry
 exec "$HERE/usr/bin/btc-map" "$@"
 RUN
+  # Single source for the WM class: substituted in from desktop_wm_class.
+  sed -i "s/@DESKTOP_WM_CLASS@/$desktop_wm_class/" "$appdir/AppRun"
   chmod +x "$appdir/AppRun"
 
   cat > "$appdir/btc-map.desktop" <<DESKTOP
@@ -490,6 +546,34 @@ Terminal=false
 DESKTOP
 
   cp fastlane/metadata/android/en-US/images/icon.png "$appdir/btc-map.png"
+
+  # The jlink runtime ships no default CDS archive, so every start reads and
+  # verifies the same classes from a hundred jars again. Dump the base archive
+  # and record what the app loads while it draws its first screen; sharing them
+  # takes about a quarter of a second off the launch. The screenshot mode is used
+  # for the recording because it exits cleanly, which a windowed run does not
+  # (closing the window currently crashes in Skiko's GL teardown). Both steps are
+  # best-effort: if the archive cannot be built the app still starts, just slower.
+  local runtime_dir="$appdir/usr/lib/runtime"
+  local cds="$appdir/usr/lib/app/btc-map.jsa"
+  JAVA_TOOL_OPTIONS="-Xshare:dump" "$appdir/usr/bin/BTC Map" >/dev/null 2>&1 || true
+  if [ -f "$runtime_dir/lib/server/classes.jsa" ]; then
+    local shot cds_home
+    shot="$(mktemp "${TMPDIR:-/tmp}/btcmap-cds-XXXXXX.png")"
+    # A throwaway data directory, so the recording never opens the build
+    # machine's own database.
+    cds_home="$(mktemp -d "${TMPDIR:-/tmp}/btcmap-cds-home-XXXXXX")"
+    BTCMAP_HOME="$cds_home" JAVA_TOOL_OPTIONS="-XX:ArchiveClassesAtExit=$cds" \
+      "$appdir/usr/bin/BTC Map" --screenshot="home:$shot" >/dev/null 2>&1 || true
+    rm -rf "$shot" "$cds_home"
+  fi
+  if [ -f "$cds" ]; then
+    # $APPDIR is substituted by the jpackage launcher at run time; it points at
+    # lib/app, the directory the classpath jars and this archive live in.
+    sed -i '/^\[JavaOptions\]$/a java-options=-XX:SharedArchiveFile=$APPDIR/btc-map.jsa' \
+      "$appdir/usr/lib/app/BTC Map.cfg"
+    echo "Recorded the class-data archive ($(du -h "$cds" | cut -f1))."
+  fi
 
   local appimagetool
   appimagetool="$(prepare_appimagetool)"
@@ -953,34 +1037,6 @@ cmd_app_run_android() {
   launch_app "$serial"
 }
 
-# A dev run has no installed .desktop entry, so the shell cannot name its window
-# and shows the AWT class ("org-btcmap-desktop-MainKt") in the task list. Write a
-# hidden user-level entry that matches that class (see desktop_wm_class) and
-# carries the app's name and icon; the shell picks it up while the app starts.
-register_desktop_app() {
-  local repo dir entry exec_path
-  repo="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-  dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-  entry="$dir/btcmap-desktop-dev.desktop"
-
-  # Exec arguments are quoted and backslash-escaped per the desktop entry spec.
-  exec_path="$(printf '%s' "$repo/devtools" | sed -e 's/[\\"$`]/\\&/g')"
-
-  mkdir -p "$dir"
-  cat > "$entry" <<EOF
-[Desktop Entry]
-Type=Application
-Name=BTC Map
-Comment=Map of Bitcoin merchants (development build)
-Exec="$exec_path" run
-Icon=$repo/fastlane/metadata/android/en-US/images/icon.png
-Terminal=false
-Categories=Finance;Network;
-StartupWMClass=$desktop_wm_class
-NoDisplay=true
-EOF
-}
-
 # The PIDs of the JVM running the desktop app. Filtering on the executable
 # keeps this to the app itself: `pgrep -f` alone also matches a shell or editor
 # whose command line merely mentions the main class.
@@ -1030,12 +1086,6 @@ stop_desktop_app() {
 
 cmd_app_run_desktop() {
   local log="${TMPDIR:-/tmp}/btcmap-desktop.log"
-
-  # Registers the window's name before it opens, so the shell can label it in
-  # the task list.
-  if ! register_desktop_app; then
-    echo "Note: could not register the desktop app; the task list may show the Java class name." >&2
-  fi
 
   # One copy at a time: a new run replaces the running app instead of adding a
   # second window over the same database.
