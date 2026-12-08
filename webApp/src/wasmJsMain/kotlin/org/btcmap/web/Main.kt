@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ import org.btcmap.util.DeepLink
 import org.btcmap.util.deepLinkForPath
 import org.btcmap.util.rethrowIfCancellation
 import org.btcmap.util.toUrl
+import org.w3c.dom.HTMLElement
 
 private const val API_URL = "https://api.btcmap.org"
 private const val USER_AGENT = "btcmap-web"
@@ -90,13 +92,26 @@ private suspend fun bundleSource(http: HttpClient, name: String): Source {
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    ComposeViewport(document.body!!) {
+    // Compose empties its container when it starts, so it mounts in #app while
+    // the shell's startup screen (index.html) sits beside it and stays up until
+    // Compose has painted a frame.
+    val container = document.getElementById("app") as? HTMLElement ?: document.body!!
+    ComposeViewport(container) {
         WebApp()
     }
 }
 
 @Composable
 private fun WebApp() {
+    LaunchedEffect(Unit) {
+        // The HTML startup screen covers the canvas; drop it after the first
+        // composed frame so the blank canvas is never visible, and mark the app
+        // as started so the shell does not show its "taking too long" message.
+        withFrameNanos { }
+        document.documentElement?.setAttribute("data-app-ready", "true")
+        document.getElementById("startup")?.remove()
+    }
+
     var loaded by remember { mutableStateOf<WebServices?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }

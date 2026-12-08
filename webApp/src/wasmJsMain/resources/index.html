@@ -35,9 +35,90 @@
             display: block;
             touch-action: none;
         }
+
+        /* ComposeViewport empties its container, so it gets its own element and
+           the startup screen stays a sibling that survives until painted. */
+        #app {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* A plain-HTML startup screen: the wasm bundle takes a while to load,
+           and a browser that cannot run it would otherwise only show the empty
+           page background. Compose removes this once it has started. */
+        #startup, .startup-error {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            box-sizing: border-box;
+            padding: 24px;
+            background: #FBF8FF;
+            color: #1B1B1F;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            text-align: center;
+        }
+        @media (prefers-color-scheme: dark) {
+            #startup, .startup-error {
+                background: #121318;
+                color: #E5E1E6;
+            }
+        }
+        #startup h1, .startup-error h1 {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        #startup p, .startup-error p {
+            max-width: 32em;
+            margin: 0;
+            font-size: 16px;
+            line-height: 1.45;
+        }
+        #startup button {
+            padding: 10px 20px;
+            border: 0;
+            border-radius: 20px;
+            background: #6750A4;
+            color: #FFFFFF;
+            font: inherit;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        #startup .spinner {
+            width: 36px;
+            height: 36px;
+            box-sizing: border-box;
+            border: 3px solid currentColor;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: startup-spin 900ms linear infinite;
+        }
+        @keyframes startup-spin {
+            to { transform: rotate(360deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #startup .spinner { animation-duration: 3s; }
+        }
     </style>
 </head>
 <body>
+<div id="app"></div>
+<div id="startup" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="startup-message">Loading BTC Map&hellip;</p>
+</div>
+<noscript>
+    <div class="startup-error" role="alert">
+        <h1>BTC Map could not start</h1>
+        <p>BTC Map needs JavaScript. Enable it in your browser settings and reload this page.</p>
+    </div>
+</noscript>
 <script>
     // iOS Safari ignores user-scalable=no and zooms the page on a pinch. The
     // map handles the gesture itself, so suppress Safari's non-standard ones.
@@ -45,6 +126,101 @@
         document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
     }
 </script>
-<script type="application/javascript" src="btcmap.js"></script>
+<script>
+    (function () {
+        var root = document.documentElement;
+        var startup = document.getElementById("startup");
+        var failed = false;
+
+        function fail(title, body) {
+            if (failed || !startup) return;
+            failed = true;
+            startup.innerHTML = "";
+
+            var heading = document.createElement("h1");
+            heading.textContent = title;
+            var text = document.createElement("p");
+            text.textContent = body;
+            var reload = document.createElement("button");
+            reload.type = "button";
+            reload.textContent = "Reload";
+            reload.addEventListener("click", function () {
+                location.reload();
+            });
+
+            startup.appendChild(heading);
+            startup.appendChild(text);
+            startup.appendChild(reload);
+        }
+
+        /**
+         * Kotlin/Wasm, and therefore the whole app, is built on WebAssembly
+         * garbage collection and exception handling. Safari gained both in
+         * iOS 18.2; older iPhones cannot run the app at all, and the wasm
+         * instantiation would only leave a blank page. Validate a module that
+         * uses each proposal instead of guessing from the user agent.
+         */
+        function canRunApp() {
+            if (!window.WebAssembly || typeof WebAssembly.validate !== "function") return false;
+            try {
+                // A struct type: one immutable i32 field.
+                var gc = new Uint8Array([
+                    0, 97, 115, 109, 1, 0, 0, 0,
+                    1, 5, 1, 95, 1, 127, 0
+                ]);
+                // An empty function type plus one tag: legacy exception handling.
+                var eh = new Uint8Array([
+                    0, 97, 115, 109, 1, 0, 0, 0,
+                    1, 4, 1, 96, 0, 0,
+                    13, 3, 1, 0, 0
+                ]);
+                return WebAssembly.validate(gc) && WebAssembly.validate(eh);
+            } catch (error) {
+                return false;
+            }
+        }
+
+        if (!canRunApp()) {
+            fail(
+                "BTC Map needs a newer browser",
+                "This browser cannot run the app. On iPhone and iPad, BTC Map " +
+                "needs iOS 18.2 or newer: update in Settings \u2192 General \u2192 " +
+                "Software Update, then reload this page. If Lockdown Mode is on, " +
+                "turn it off for Safari. You can also open app.btcmap.org on a computer."
+            );
+            return;
+        }
+
+        // Turn a startup failure into something readable instead of the white
+        // page the wasm bundle would leave behind.
+        window.addEventListener("error", function (event) {
+            if (root.getAttribute("data-app-ready") === "true") return;
+            fail("BTC Map could not start", (event.message || "The app failed to load.") +
+                " Check your internet connection and reload the page.");
+        });
+        window.addEventListener("unhandledrejection", function (event) {
+            if (root.getAttribute("data-app-ready") === "true") return;
+            var reason = event.reason;
+            var detail = reason && reason.message ? reason.message : "The app failed to load.";
+            fail("BTC Map could not start", detail + " Check your internet connection and reload the page.");
+        });
+        // A slow first download is normal (the wasm modules are tens of
+        // megabytes), but an app that has not painted after two minutes is
+        // stuck; reloading usually helps.
+        setTimeout(function () {
+            if (root.getAttribute("data-app-ready") === "true") return;
+            fail("BTC Map is taking too long to start",
+                "Check your internet connection and reload the page.");
+        }, 120000);
+
+        var script = document.createElement("script");
+        script.src = "btcmap.js";
+        script.onerror = function () {
+            fail("BTC Map could not be downloaded",
+                "Check your internet connection and reload the page.");
+        };
+        document.body.appendChild(script);
+    })();
+</script>
 </body>
 </html>
