@@ -469,9 +469,9 @@ private fun addEventLabels(strings: Strings): AddEventLabels =
     AddEventLabels(
         title = strings["add_event_title"],
         back = strings["navigate_up"],
-        name = strings["name"],
+        name = strings["event_name"],
         namePlaceholder = strings["event_name_placeholder"],
-        osmId = strings["event_osm_id"],
+        osmId = strings["event_place_name"],
         osmIdPlaceholder = strings["event_osm_id_placeholder"],
         osmIdInvalid = strings["event_osm_id_invalid"],
         website = strings["event_website"],

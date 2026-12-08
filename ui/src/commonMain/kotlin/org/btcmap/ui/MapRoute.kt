@@ -454,6 +454,11 @@ internal fun MapRoute(
                     } else {
                         services.api.revokeEvent(event.id)
                     }
+                    // The map's pins come from the local cache, which still holds
+                    // the event until a sync fetches its tombstone: start one now
+                    // so the pin goes away instead of lingering until the next
+                    // entry to the map.
+                    services.syncController.start()
                 }
             } else {
                 null

@@ -92,6 +92,13 @@ private const val OSM_SEARCH_MIN_CHARS = 3
 private const val OSM_SEARCH_DEBOUNCE_MS = 300L
 
 /**
+ * The address an event is submitted with when the optional website field is
+ * left empty. The endpoint requires the field, and a link to the project's own
+ * site is the neutral value its event pages already fall back to.
+ */
+const val DEFAULT_EVENT_WEBSITE = "https://btcmap.org"
+
+/**
  * An OpenStreetMap element the ID field's search offers. [osmId] is already in
  * the `<type>/<id>` form the event endpoint takes.
  */
@@ -128,8 +135,10 @@ fun NominatimSearch.toOsmPlaceSearch(): suspend (String) -> List<OsmPlace> = { q
  *
  * [startsAt] and [endsAt] are floating local wall-clock times (ISO 8601 with no
  * offset), because the event's time is the local time at its location — the API
- * resolves the zone from the coordinates. [placeOsmId] is the optional
- * OpenStreetMap place link, already in `<type>/<id>` form.
+ * resolves the zone from the coordinates. [website] is always a real address:
+ * the API requires the field, so an empty one becomes [DEFAULT_EVENT_WEBSITE].
+ * [placeOsmId] is the optional OpenStreetMap place link, already in
+ * `<type>/<id>` form.
  */
 data class AddEventDraft(
     val lat: Double,
@@ -153,6 +162,7 @@ data class AddEventLabels(
     val osmIdPlaceholder: String,
     /** Shown when the typed OpenStreetMap reference is malformed. */
     val osmIdInvalid: String,
+    /** The optional website field's label. */
     val website: String,
     val websitePlaceholder: String,
     /** The required start date and time field's label. */
@@ -210,8 +220,8 @@ private val LOCAL_DATE_TIME_SAVER: Saver<LocalDateTime?, String> = Saver(
  * The whole add-event screen: a Material 3 top app bar, a positioning map with
  * its drag hint, and the fields a new event is submitted with. The location
  * starts at the map centre the host handed over and can be adjusted by panning
- * under the pin. Name, website and starts-at are required; the end time is
- * optional.
+ * under the pin. Name and starts-at are required; the website and the end time
+ * are optional.
  *
  * It mirrors [AddPlaceScreen]: the screen owns everything it renders, the hosts
  * cannot drift apart, [submit] is injected so it can be driven without a server,
@@ -465,7 +475,6 @@ fun AddEventForm(
     val nameRequester = remember { BringIntoViewRequester() }
     val osmRequester = remember { BringIntoViewRequester() }
     val startsRequester = remember { BringIntoViewRequester() }
-    val websiteRequester = remember { BringIntoViewRequester() }
     val latestOsmSearch by rememberUpdatedState(osmSearch)
 
     // The optional place link is searched as it is typed, but a complete
@@ -659,14 +668,8 @@ fun AddEventForm(
         OutlinedTextField(
             value = website,
             onValueChange = { website = it },
-            label = { Text(requiredLabel(labels.website)) },
+            label = { Text(labels.website) },
             placeholder = { Text(labels.websitePlaceholder) },
-            isError = attempted && website.isBlank(),
-            supportingText = if (attempted && website.isBlank()) {
-                { Text(labels.required) }
-            } else {
-                null
-            },
             enabled = !busy,
             singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -677,7 +680,6 @@ fun AddEventForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 16.dp)
-                .bringIntoViewRequester(websiteRequester)
                 .testTag(ADD_EVENT_WEBSITE_TAG),
         )
         Button(
@@ -689,13 +691,12 @@ fun AddEventForm(
                     name.isBlank() -> nameRequester
                     invalidOsm -> osmRequester
                     startsAt == null -> startsRequester
-                    website.isBlank() -> websiteRequester
                     else -> null
                 }
                 if (firstInvalid == null) {
                     onSubmit(
                         name.trim(),
-                        website.trim(),
+                        website.trim().ifBlank { DEFAULT_EVENT_WEBSITE },
                         requireNotNull(startsAt),
                         endsAt,
                         placeOsmId,

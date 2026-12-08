@@ -320,7 +320,7 @@ class SyncManagerTest {
     }
 
     @Test
-    fun start_doesNotRunTwoFullSyncsAtOnce() = runTest {
+    fun startWhileRunning_queuesOneMoreRunInsteadOfRunningAtOnce() = runTest {
         val seeds = AtomicInteger()
         val release = CompletableDeferred<Unit>()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
@@ -336,13 +336,19 @@ class SyncManagerTest {
                 seedAreas = { 0L },
             )
 
-            // The first run starts eagerly and parks in seedPlaces; the second
-            // start must see it and not launch another full sync.
+            // The first run starts eagerly and parks in seedPlaces; the starts
+            // that arrive meanwhile must not launch a second run beside it.
+            subject.start()
             subject.start()
             subject.start()
             Assert.assertEquals(1, seeds.get())
 
+            // Once it finishes, the requests made during it run as one more
+            // sync: a screen that changed data is guaranteed a run that sees
+            // the change, rather than one that was already past that step.
             release.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(2, seeds.get())
             Assert.assertEquals(SyncState.Idle, subject.state.value)
         } finally {
             scope.cancel()

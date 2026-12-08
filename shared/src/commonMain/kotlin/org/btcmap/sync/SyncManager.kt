@@ -2,9 +2,9 @@ package org.btcmap.sync
 
 import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -72,12 +72,23 @@ class SyncManager(
     private val _lastSyncStats = MutableStateFlow<SyncRunStats?>(null)
     override val lastSyncStats: StateFlow<SyncRunStats?> = _lastSyncStats.asStateFlow()
 
-    private var job: Job? = null
+    /**
+     * A requested run that arrived while another was in progress. Conflated, so
+     * any number of requests made during a run collapse into one more run after
+     * it, which is what a screen that has just changed data needs: the running
+     * sync may have read the server before the change landed.
+     */
+    private val starts = Channel<Unit>(Channel.CONFLATED)
 
-    /** Starts a full sync unless one is already running. */
+    init {
+        scope.launch {
+            for (ignored in starts) runFullSync()
+        }
+    }
+
+    /** Requests a full sync, running it after any run in progress. */
     override fun start() {
-        if (job?.isActive == true) return
-        job = scope.launch { runFullSync() }
+        starts.trySend(Unit)
     }
 
     /**

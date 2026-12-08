@@ -20,7 +20,11 @@ interface SyncController {
      */
     val lastSyncStats: StateFlow<SyncRunStats?>
 
-    /** Starts a full sync unless one is already running. */
+    /**
+     * Requests a full sync: it runs now, or after the run already in progress.
+     * Requests made while one is running collapse into a single extra run, so a
+     * screen that has just changed data is guaranteed a sync that sees it.
+     */
     fun start()
 
     /**

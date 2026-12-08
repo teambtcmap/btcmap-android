@@ -32,12 +32,12 @@ class AddEventScreenTest {
     private val labels = AddEventLabels(
         title = "Add an event",
         back = "Navigate up",
-        name = "Name",
+        name = "Event name",
         namePlaceholder = "Phuket Bitcoin Meetup",
-        osmId = "OpenStreetMap ID (optional)",
+        osmId = "Place Name",
         osmIdPlaceholder = "Search a place or enter node/123",
         osmIdInvalid = "Use node/<id>, way/<id> or relation/<id>",
-        website = "Website",
+        website = "Website (optional)",
         websitePlaceholder = "example.com",
         startsAt = "Starts at",
         endsAt = "Ends (optional)",
@@ -83,9 +83,42 @@ class AddEventScreenTest {
                 )
             }
             onNodeWithTag(ADD_EVENT_SUBMIT_TAG).performScrollTo().performClick()
-            onAllNodesWithText("Required").assertCountEquals(2)
+            onAllNodesWithText("Required").assertCountEquals(1)
         }
         assertTrue(drafts.isEmpty())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun emptyWebsite_submitsTheDefaultSite() {
+        val drafts = mutableListOf<AddEventDraft>()
+        runComposeUiTest {
+            setContent {
+                AddEventScreen(
+                    lat = 1.5,
+                    lon = 2.5,
+                    styleUrl = "",
+                    styleJson = null,
+                    labels = labels,
+                    iconFont = null,
+                    palette = palette,
+                    submit = { drafts += it },
+                    onBack = {},
+                    map = { _, _ -> },
+                    dateTimePicker = { _, _, onConfirm, _ ->
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
+                            Text("confirm")
+                        }
+                    },
+                )
+            }
+            onNodeWithTag(ADD_EVENT_NAME_TAG).performTextInput("Meetup")
+            onNodeWithTag(ADD_EVENT_STARTS_TAG).performClick()
+            onNodeWithText("confirm").performClick()
+            onNodeWithTag(ADD_EVENT_SUBMIT_TAG).performScrollTo().performClick()
+            onNodeWithText("Event submitted.").assertIsDisplayed()
+        }
+        assertEquals(DEFAULT_EVENT_WEBSITE, drafts.single().website)
     }
 
     @OptIn(ExperimentalTestApi::class)
