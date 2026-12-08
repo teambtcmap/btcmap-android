@@ -33,21 +33,27 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.http.isSuccess
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.Source
 import org.btcmap.account.AccountSession
 import org.btcmap.api.Api
 import org.btcmap.api.apiHttpClient
+import org.btcmap.api.getEvent
+import org.btcmap.api.toEvent
 import org.btcmap.bundle.BundledAreas
 import org.btcmap.bundle.BundledComments
 import org.btcmap.bundle.BundledEvents
 import org.btcmap.bundle.BundledPlaces
 import org.btcmap.db.Database
+import org.btcmap.db.table.event.Event
 import org.btcmap.i18n.Strings
 import org.btcmap.note.Notes
+import org.btcmap.platform.ioDispatcher
 import org.btcmap.search.NominatimSearch
 import org.btcmap.settings.KEY_AUTH_TOKEN
 import org.btcmap.settings.Settings
@@ -63,6 +69,9 @@ import org.btcmap.ui.AppServices
 import org.btcmap.ui.MapStyleSpec
 import org.btcmap.ui.appLabels
 import org.btcmap.ui.formatBytes
+import org.btcmap.util.DeepLink
+import org.btcmap.util.deepLinkForPath
+import org.btcmap.util.rethrowIfCancellation
 import org.btcmap.util.toUrl
 
 private const val API_URL = "https://api.btcmap.org"
@@ -92,16 +101,25 @@ private fun WebApp() {
     var failure by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var openPlaceId by remember { mutableStateOf<Long?>(null) }
+    // The event a link opened, resolved before the root renders so the app
+    // shows it straight away instead of the map and then a jump to the event.
+    var pendingEvent by remember { mutableStateOf<Event?>(null) }
     // Bumped when the settings change the UI language, so the labels rebuild
     // without recreating the whole app.
     var labelsVersion by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         try {
-            loaded = WebServices.create(
+            val web = WebServices.create(
                 onMessage = { message = it },
                 onOpenPlace = { openPlaceId = it },
             )
+            when (val link = deepLinkForPath(window.location.pathname)) {
+                is DeepLink.Event -> pendingEvent = web.eventById(link.id)
+                is DeepLink.Place -> openPlaceId = link.id
+                null -> Unit
+            }
+            loaded = web
         } catch (t: Throwable) {
             failure = t.message ?: t.toString()
         }
@@ -138,6 +156,9 @@ private fun WebApp() {
                         onExit = {},
                         openPlaceId = openPlaceId,
                         onOpenPlaceConsumed = { openPlaceId = null },
+                        pendingEvent = pendingEvent,
+                        onEventConsumed = { pendingEvent = null },
+                        onRouteChanged = { route -> document.title = titleFor(route) },
                         onLanguageChanged = {
                             web.app.settings.applyLanguage()
                             labelsVersion++
@@ -198,11 +219,35 @@ private fun StartupMessage(title: String, body: String) {
     }
 }
 
+/**
+ * The browser tab's title for the screen on top. The map and the screens that
+ * sit between it and an event keep the app's name, while an event names itself
+ * so a tab opened from a link is recognisable among others.
+ */
+private fun titleFor(route: AppRoute): String = when (route) {
+    is AppRoute.EventDetails -> "${route.event.name} - BTC Map"
+    else -> "BTC Map"
+}
+
 /** The web host's services, built once the database worker has opened. */
 private class WebServices(
     val app: AppServices,
     val platform: WebAppPlatform,
 ) {
+    /**
+     * Resolves a deep-linked event, preferring the local snapshot and falling
+     * back to the API for one the database has not synced yet. A bad or
+     * deleted id resolves to null, which leaves the app on the map.
+     */
+    suspend fun eventById(id: Long): Event? = withContext(ioDispatcher) {
+        app.db.event.selectById(id) ?: try {
+            app.api.getEvent(id).toEvent()
+        } catch (t: Throwable) {
+            t.rethrowIfCancellation()
+            null
+        }
+    }
+
     companion object {
         suspend fun create(
             onMessage: (String) -> Unit,

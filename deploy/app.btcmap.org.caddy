@@ -1,0 +1,70 @@
+# Installed as /etc/caddy/conf.d/app.btcmap.org by `./devtools app deploy-web`,
+# which validates it and rolls back to the previous copy when Caddy rejects it.
+
+# The static wasm app, served directly and through the Bunny pull zone.
+(app_btcmap) {
+    root * /srv/http/app.btcmap.org
+    encode zstd gzip
+
+    # Paths the app resolves itself instead of fetching a file: an event page
+    # opened from a link, and a place selected by one.
+    @deepLink path /events/* /merchant/* /event/*
+
+    # Event pages carry their OpenGraph tags in the HTML, which social scrapers
+    # read without running the app. The renderer serves the same shell with the
+    # event's tags filled in.
+    @eventPage path_regexp ^/events?/[0-9]+/?$
+    handle @eventPage {
+        reverse_proxy 127.0.0.1:8765
+    }
+
+    # The rest of the deep links are the plain shell, not files, so they must
+    # not fall through to a 404 the pull zone would then cache.
+    handle @deepLink {
+        rewrite * /index.html
+        file_server
+    }
+
+    handle {
+        file_server
+    }
+
+    # The app's wasm binaries carry a content hash in their names. The SQLite
+    # wasm is the exception: its name is fixed, so it gets the short cache too.
+    @immutable {
+        path *.wasm *.ttf
+        not path /sqlite3.wasm
+    }
+    header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+    # The loader, database worker and SQLite wasm keep stable names; let the
+    # edge hold them briefly and purge them on deploy.
+    @scripts path *.js *.mjs /sqlite3.wasm
+    header @scripts Cache-Control "public, max-age=300"
+
+    # The offline snapshots change only when they are rebound; a fresh install
+    # fetches them once and the delta sync covers anything newer.
+    @bundles path /bundles/*
+    header @bundles Cache-Control "public, max-age=86400"
+
+    # The entry point must always be revalidated.
+    @revalidate path / /index.html *.html
+    header @revalidate Cache-Control "no-cache"
+
+    # A deep link is the same shell as the entry point, but rewritten after the
+    # headers were matched. Let the edge hold it briefly instead of falling back
+    # to its own month-long default, so a missed purge cannot strand users on an
+    # old shell.
+    header @deepLink Cache-Control "public, max-age=300"
+
+    header X-Content-Type-Options nosniff
+}
+
+app.btcmap.org {
+    import app_btcmap
+}
+
+# The pull zone fetches from here; it is never linked directly.
+origin.app.btcmap.org {
+    import app_btcmap
+}

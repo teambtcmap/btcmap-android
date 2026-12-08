@@ -33,7 +33,9 @@ Commands:
   prepare-release    Build the release binaries for every supported platform
                      and stage them in the repository's release/ directory
   deploy-web         Build the wasm web app and rsync it to app.btcmap.org,
-                     purging its pull zone cache
+                     purge its pull zone cache, and install the event page
+                     renderer and Caddy config that fill in their OpenGraph
+                     tags
   bundle-data        Download latest places, areas, comments and events
                      snapshots (always refreshes)
   bundle-map-styles  Bundle MapLibre styles, sprites and glyphs (--force
@@ -889,6 +891,9 @@ cmd_app_deploy_web() {
     return 1
   fi
 
+  install_app_pages
+  install_app_caddy_config
+
   local dest="btcmap-api:/srv/http/app.btcmap.org/"
   echo "Deploying to $dest..."
   rsync -avz --delete --exclude '*.map' --chmod=D755,F644 "$dist/" "$dest"
@@ -897,6 +902,55 @@ cmd_app_deploy_web() {
   purge_pull_zone_for_hostname "app.btcmap.org"
 
   echo "Deployed https://app.btcmap.org/"
+}
+
+# The origin renderer that puts the event pages' OpenGraph tags into the app
+# shell: social scrapers read the HTML without running the wasm app, so the tags
+# have to be there before any script runs. It runs beside Caddy on the same
+# server and reads the shell from disk, so a deploy replaces the script and
+# restarts the unit.
+app_pages_dir="/usr/local/lib/btcmap-app-pages"
+
+install_app_pages() {
+  echo "Installing the event page renderer..."
+  ssh btcmap-api "mkdir -p $app_pages_dir"
+  rsync -az --chmod=F644 deploy/app_pages.py "btcmap-api:$app_pages_dir/app_pages.py"
+  scp -q deploy/btcmap-app-pages.service btcmap-api:/tmp/btcmap-app-pages.service
+
+  ssh btcmap-api "set -e
+    install -m 644 /tmp/btcmap-app-pages.service /etc/systemd/system/btcmap-app-pages.service
+    rm -f /tmp/btcmap-app-pages.service
+    systemctl daemon-reload
+    systemctl enable btcmap-app-pages >/dev/null 2>&1 || true
+    systemctl restart btcmap-app-pages
+    for _ in \$(seq 1 40); do
+      if curl -fs -o /dev/null http://127.0.0.1:8765/healthz; then exit 0; fi
+      sleep 0.25
+    done
+    systemctl status btcmap-app-pages --no-pager -l | tail -20 >&2
+    exit 1"
+}
+
+# The app.btcmap.org site config is versioned with the app, because the event
+# page route only makes sense beside the renderer. Caddy validates the new file
+# before the reload, and the previous one is put back when it is rejected.
+install_app_caddy_config() {
+  echo "Installing the app.btcmap.org Caddy config..."
+  scp -q deploy/app.btcmap.org.caddy btcmap-api:/tmp/app.btcmap.org.caddy
+
+  ssh btcmap-api "set -e
+    previous=/root/app.btcmap.org.caddy.previous
+    cp -a /etc/caddy/conf.d/app.btcmap.org \$previous 2>/dev/null || true
+    install -m 644 /tmp/app.btcmap.org.caddy /etc/caddy/conf.d/app.btcmap.org
+    rm -f /tmp/app.btcmap.org.caddy
+    if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+      if [ -f \$previous ]; then
+        cp -a \$previous /etc/caddy/conf.d/app.btcmap.org
+      fi
+      echo 'Caddy rejected the app.btcmap.org config; the previous one is back.' >&2
+      exit 1
+    fi
+    systemctl reload caddy"
 }
 
 # The application id of the debug build, which is the package it installs into

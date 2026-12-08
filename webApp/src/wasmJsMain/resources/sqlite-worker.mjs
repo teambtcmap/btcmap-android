@@ -17,8 +17,10 @@
 import sqlite3InitModule from './sqlite3.mjs';
 
 let sqlite3 = null;
-// The SAH-pool VFS needs no COOP/COEP headers, unlike the plain OPFS VFS.
-let OpfsDb = null;
+// The class the worker opens databases with: the OPFS pool's database class
+// when the browser offers one, otherwise sqlite3's in-memory database. The
+// SAH-pool VFS needs no COOP/COEP headers, unlike the plain OPFS VFS.
+let Db = null;
 // Why the database could not be opened, if it could not. Requests are answered
 // with this instead of being left pending.
 let initError = null;
@@ -37,7 +39,7 @@ let nextStatementId = 0;
 function openRequest(id, requestData) {
     try {
         const newDatabaseId = nextDatabaseId++;
-        const newDatabase = new OpfsDb(requestData.fileName);
+        const newDatabase = new Db(requestData.fileName);
         databases.set(newDatabaseId, newDatabase);
         postMessage({'id': id, data: {'databaseId': newDatabaseId}});
     } catch (error) {
@@ -165,7 +167,7 @@ function handleMessage(e) {
 
 const messageQueue = [];
 onmessage = (e) => {
-    if (OpfsDb) {
+    if (Db) {
         handleMessage(e);
     } else if (initError) {
         postMessage({'id': e.data?.id, 'error': initError});
@@ -184,19 +186,42 @@ function failQueuedRequests() {
     }
 }
 
+/**
+ * Whether this context can open an OPFS database. Private windows (Firefox
+ * among them) reject the directory lookup even though the API exists, and
+ * those get an in-memory database instead of a shared, locked one.
+ */
+async function hasOpfs() {
+    try {
+        if (!navigator.storage || !navigator.storage.getDirectory) return false;
+        await navigator.storage.getDirectory();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 sqlite3InitModule().then(async instance => {
     sqlite3 = instance;
-    try {
-        const poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: 'btcmap-sahpool' });
-        OpfsDb = poolUtil.OpfsSAHPoolDb;
-    } catch (error) {
-        // The pool is single-tab: a second tab cannot take it, and a browser
-        // without OPFS cannot either. Refuse to start rather than silently
-        // writing to a throwaway in-memory database.
-        console.warn('btcmap: could not open the OPFS database', error);
-        initError = BUSY_MESSAGE;
-        failQueuedRequests();
-        return;
+    if (await hasOpfs()) {
+        try {
+            const poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: 'btcmap-sahpool' });
+            Db = poolUtil.OpfsSAHPoolDb;
+        } catch (error) {
+            // The pool is single-tab: a second tab cannot take it. Refuse to
+            // start rather than silently writing to a throwaway in-memory
+            // database while another tab holds the real one.
+            console.warn('btcmap: could not open the OPFS database', error);
+            initError = BUSY_MESSAGE;
+            failQueuedRequests();
+            return;
+        }
+    } else {
+        // No OPFS at all: a private window, or a browser that does not offer
+        // it. Every tab gets its own in-memory database, so there is nothing
+        // to lock, and the app re-seeds from the CDN on the next start.
+        console.info('btcmap: no OPFS, using an in-memory database');
+        Db = sqlite3.oo1.DB;
     }
     while (messageQueue.length > 0) {
         handleMessage(messageQueue.shift());

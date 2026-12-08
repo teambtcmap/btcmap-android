@@ -40,6 +40,16 @@ private external fun jsShare(text: String)
 @JsFun("(message) => { console.error(message); }")
 private external fun jsConsoleError(message: String)
 
+@JsFun("() => /Android/i.test(navigator.userAgent)")
+private external fun jsIsAndroid(): Boolean
+
+// iPadOS reports a desktop Macintosh user agent; the touch points give it away.
+@JsFun(
+    """() => /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)""",
+)
+private external fun jsIsIos(): Boolean
+
 /** The browser implementation of the shared [AppPlatform]. */
 class WebAppPlatform(
     private val db: Database,
@@ -66,8 +76,20 @@ class WebAppPlatform(
 
     override fun showMessage(message: String) = onMessage(message)
 
+    /**
+     * Hands the directions to the phone's own maps app: Android apps answer a
+     * `geo:` URI and iOS answers Apple Maps' link, so the tap opens the
+     * installed navigation app, or the system's app chooser, instead of a web
+     * page. A desktop browser has no such handler and keeps the OpenStreetMap
+     * directions page.
+     */
     override fun openDirections(lat: Double, lon: Double) {
-        jsOpen("https://www.openstreetmap.org/directions?to=$lat,$lon")
+        val coordinates = "$lat,$lon"
+        when {
+            jsIsAndroid() -> jsNavigate("geo:$coordinates?q=$coordinates")
+            jsIsIos() -> jsNavigate("https://maps.apple.com/?daddr=$coordinates")
+            else -> jsOpen("https://www.openstreetmap.org/directions?to=$coordinates")
+        }
     }
 
     /** Selecting photos needs a file-input bridge to Kotlin; not wired yet. */

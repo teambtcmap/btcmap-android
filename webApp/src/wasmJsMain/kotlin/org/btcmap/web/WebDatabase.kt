@@ -10,7 +10,9 @@ private external fun createModuleWorker(url: String): Worker
 
 /**
  * The browser's SQLite: a Web Worker running `sqlite-wasm` over the OPFS
- * storage pool, which is what persists the database across reloads.
+ * storage pool, which is what persists the database across reloads. A context
+ * without OPFS (a private window) gets an in-memory database for that tab
+ * instead, which works but is discarded when the tab closes.
  */
 fun webSqliteDriver(): SQLiteDriver =
     WebWorkerSQLiteDriver(createModuleWorker("sqlite-worker.mjs"))

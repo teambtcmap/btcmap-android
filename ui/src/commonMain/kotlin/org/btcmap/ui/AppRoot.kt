@@ -89,6 +89,12 @@ fun AppRoot(
      * it without a restart.
      */
     onLanguageChanged: () -> Unit = {},
+    /**
+     * Called when the screen on top changes, so a host can mirror it where it
+     * has a place to show the current screen outside the app, such as the web
+     * tab's title.
+     */
+    onRouteChanged: (AppRoute) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     AppTheme(iconFont = services.iconFont) {
@@ -132,6 +138,7 @@ fun AppRoot(
         // The keyboard inset is applied to every screen except the map: the map
         // is full-bleed and moving its top edge would shift the camera.
         val route = nav.current
+        LaunchedEffect(route) { onRouteChanged(route) }
         // Resolved from the current setting on every recomposition of the root,
         // so returning from the settings screen after a style change rebuilds
         // the maps with the newly picked style.

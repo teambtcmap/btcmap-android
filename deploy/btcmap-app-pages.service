@@ -1,0 +1,21 @@
+[Unit]
+Description=BTC Map app event pages (OpenGraph tags)
+Documentation=file:///usr/local/lib/btcmap-app-pages/app_pages.py
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/btcmap-app-pages/app_pages.py
+Environment=BTCMAP_WEB_ROOT=/srv/http/app.btcmap.org
+Environment=BTCMAP_PAGES_PORT=8765
+Environment=PYTHONDONTWRITEBYTECODE=1
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=multi-user.target
