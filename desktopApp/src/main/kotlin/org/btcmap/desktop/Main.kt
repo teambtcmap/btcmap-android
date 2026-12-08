@@ -191,6 +191,7 @@ import org.btcmap.ui.DbStatsPage
 import org.btcmap.ui.DbStatsPageLabels
 import org.btcmap.ui.EventReviewLabels
 import org.btcmap.ui.EventReviewScreen
+import org.btcmap.ui.InfraDashboardActionState
 import org.btcmap.ui.InfraDashboardScreen
 import org.btcmap.ui.InvoicePaymentLabels
 import org.btcmap.ui.InvoicePaymentSection
@@ -599,7 +600,9 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
 
                     // Bumped by the infrastructure dashboard's toolbar refresh.
                     var infraRefreshKey by remember { mutableStateOf(0) }
-                    var infraRefreshing by remember { mutableStateOf(false) }
+                    var infraActionState by remember {
+                        mutableStateOf(InfraDashboardActionState.Hidden)
+                    }
 
                     // The bundled style, shared by the map and the add-place map.
                     // Its sprite and glyph URLs are served from the app's
@@ -1140,21 +1143,26 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                 // The spinner and the button share one 48dp
                                 // slot, so swapping between them does not shift
                                 // the action (the row is trailing-aligned, so a
-                                // narrower item would slide right).
+                                // narrower item would slide right). Until the
+                                // first snapshot arrives the slot stays empty.
                                 Box(
                                     modifier = Modifier.size(48.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (infraRefreshing) {
-                                        CircularProgressIndicator(
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    } else {
-                                        IconButton(onClick = { infraRefreshKey++ }) {
+                                    when (infraActionState) {
+                                        InfraDashboardActionState.Hidden -> Unit
+                                        InfraDashboardActionState.Ready -> IconButton(
+                                            onClick = { infraRefreshKey++ },
+                                        ) {
                                             MaterialSymbol(
                                                 glyph = "refresh",
                                                 contentDescription = LABELS.refresh,
+                                            )
+                                        }
+                                        InfraDashboardActionState.Refreshing -> {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(24.dp),
                                             )
                                         }
                                     }
@@ -1164,7 +1172,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                             InfraDashboardScreen(
                                 load = { api.getDashboard() },
                                 refreshKey = infraRefreshKey,
-                                onLoadingChange = { infraRefreshing = it },
+                                onActionStateChange = { infraActionState = it },
                             )
                         }
 

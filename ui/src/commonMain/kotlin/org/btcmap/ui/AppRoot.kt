@@ -1005,8 +1005,9 @@ private fun ImageStatsRoute(
 
 /**
  * The infrastructure dashboard route: the shared [InfraDashboardScreen] under
- * the standard [ScreenPage] bar, whose refresh action swaps to a spinner while a
- * load is in flight.
+ * the standard [ScreenPage] bar. The action bar stays empty until a snapshot is
+ * on screen; the refresh action then swaps to a spinner while a refresh is in
+ * flight, with the old content left visible.
  */
 @Composable
 private fun InfraDashboardRoute(
@@ -1016,7 +1017,7 @@ private fun InfraDashboardRoute(
     modifier: Modifier = Modifier,
 ) {
     var refreshKey by remember { mutableStateOf(0) }
-    var refreshing by remember { mutableStateOf(false) }
+    var actionState by remember { mutableStateOf(InfraDashboardActionState.Hidden) }
 
     ScreenPage(
         title = labels.infraTitle,
@@ -1025,20 +1026,21 @@ private fun InfraDashboardRoute(
         actions = {
             // The spinner and the button share one 48dp slot, so swapping
             // between them does not shift the action (the row is
-            // trailing-aligned, so a narrower item would slide right).
+            // trailing-aligned, so a narrower item would slide right). Until
+            // the first snapshot arrives the slot stays empty.
             Box(
                 modifier = Modifier.size(48.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (refreshing) {
-                    CircularProgressIndicator(
+                when (actionState) {
+                    InfraDashboardActionState.Hidden -> Unit
+                    InfraDashboardActionState.Ready -> IconButton(onClick = { refreshKey++ }) {
+                        MaterialSymbol(glyph = "refresh", contentDescription = labels.refresh)
+                    }
+                    InfraDashboardActionState.Refreshing -> CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(24.dp),
                     )
-                } else {
-                    IconButton(onClick = { refreshKey++ }) {
-                        MaterialSymbol(glyph = "refresh", contentDescription = labels.refresh)
-                    }
                 }
             }
         },
@@ -1046,7 +1048,7 @@ private fun InfraDashboardRoute(
         InfraDashboardScreen(
             load = { services.api.getDashboard() },
             refreshKey = refreshKey,
-            onLoadingChange = { refreshing = it },
+            onActionStateChange = { actionState = it },
             modifier = modifier,
         )
     }

@@ -39,25 +39,48 @@ import org.btcmap.util.rethrowIfCancellation
 const val INFRA_DASHBOARD_RETRY_TAG = "infra-dashboard-retry"
 
 /**
+ * What the host's action bar should show for the infrastructure dashboard.
+ *
+ * The screen is the only source of this state: the initial load and a retry
+ * have no snapshot to act on, and a refresh is the only load that runs while
+ * content is on screen.
+ */
+enum class InfraDashboardActionState {
+    /** Nothing to refresh yet: the screen shows its own spinner or retry. */
+    Hidden,
+
+    /** A snapshot is on screen: show the refresh button. */
+    Ready,
+
+    /** A refresh is in flight over the snapshot: show a progress indicator. */
+    Refreshing,
+}
+
+/**
  * The infrastructure dashboard: an admin-only snapshot fetched from
  * `GET /v4/dashboard/infra` and rendered as the shared [StatsGrid] cards.
  *
  * The load state machine lives here, like the activity feed's: [load] runs on
  * first composition and on every retry, a failure is shown with a retry, and a
  * success is mapped to cards by [infraDashboardSections].
+ *
+ * The screen owns the only loader during the initial load, and [onActionStateChange]
+ * keeps the host's action bar empty until a snapshot is on screen. A refresh
+ * then swaps the host's button for an indicator while the old snapshot stays
+ * visible, so only one loader shows at a time.
  */
 @Composable
 fun InfraDashboardScreen(
     load: suspend () -> Dashboard,
     modifier: Modifier = Modifier,
     refreshKey: Int = 0,
-    /** Reports whether a load is in flight, so a host can disable its refresh. */
-    onLoadingChange: (Boolean) -> Unit = {},
+    /** Reports which action the host's action bar should show. */
+    onActionStateChange: (InfraDashboardActionState) -> Unit = {},
 ) {
     var dashboard by remember { mutableStateOf<Dashboard?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
-    val currentOnLoadingChange by rememberUpdatedState(onLoadingChange)
+    val currentOnActionStateChange by rememberUpdatedState(onActionStateChange)
 
     LaunchedEffect(retryKey, refreshKey) {
         // A retry from the error state has nothing to keep, so it clears the
@@ -67,7 +90,16 @@ fun InfraDashboardScreen(
         if (dashboard == null) {
             error = null
         }
-        currentOnLoadingChange(true)
+        // Without a snapshot the centered spinner covers the load, so the
+        // host's action bar stays empty. Over a snapshot, a load is a refresh
+        // and the host swaps its refresh button for an indicator.
+        currentOnActionStateChange(
+            if (dashboard != null) {
+                InfraDashboardActionState.Refreshing
+            } else {
+                InfraDashboardActionState.Hidden
+            }
+        )
         try {
             dashboard = load()
             error = null
@@ -77,7 +109,13 @@ fun InfraDashboardScreen(
                 error = t.message ?: t.toString()
             }
         } finally {
-            currentOnLoadingChange(false)
+            currentOnActionStateChange(
+                if (dashboard != null) {
+                    InfraDashboardActionState.Ready
+                } else {
+                    InfraDashboardActionState.Hidden
+                }
+            )
         }
     }
 

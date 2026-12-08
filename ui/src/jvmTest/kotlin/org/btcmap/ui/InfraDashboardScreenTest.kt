@@ -191,19 +191,43 @@ class InfraDashboardScreenTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun reportsTheLoadingStateAroundALoad() {
-        val states = mutableListOf<Boolean>()
+    fun hidesTheHostActionUntilTheFirstSnapshotArrives() {
+        val states = mutableListOf<InfraDashboardActionState>()
 
         runComposeUiTest {
+            val key = mutableStateOf(0)
             setContent {
                 InfraDashboardScreen(
                     load = { Dashboard() },
-                    onLoadingChange = { states += it },
+                    refreshKey = key.value,
+                    onActionStateChange = { states += it },
                 )
             }
             waitForIdle()
+
+            // The initial load shows the screen's own spinner and must not
+            // leave a refresh button (or a second spinner) in the action bar.
+            assertEquals(
+                listOf(
+                    InfraDashboardActionState.Hidden,
+                    InfraDashboardActionState.Ready,
+                ),
+                states,
+            )
+
+            states.clear()
+            key.value = 1
+            waitForIdle()
         }
 
-        assertEquals(listOf(true, false), states)
+        // A refresh keeps the old content on screen, so the host swaps its
+        // refresh action for a spinner around the load.
+        assertEquals(
+            listOf(
+                InfraDashboardActionState.Refreshing,
+                InfraDashboardActionState.Ready,
+            ),
+            states,
+        )
     }
 }
