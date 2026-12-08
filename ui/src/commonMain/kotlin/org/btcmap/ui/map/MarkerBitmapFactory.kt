@@ -42,6 +42,13 @@ internal fun StyleImages.setBitmap(name: String, image: ImageBitmap) {
 }
 
 /**
+ * The height of a marker pin in dp. The pin's tip marks the coordinate, so its
+ * body extends this far above it; anything that frames whole pins rather than
+ * their coordinates has to leave room for it.
+ */
+internal const val MARKER_PIN_HEIGHT_DP = 48f
+
+/**
  * Builds the marker bitmaps in common Compose graphics, ported from the Views
  * builder that did the same with the Android Canvas. The pin outline is the
  * `PIN_PATH_DATA` path below; the glyph and the comment badge are laid out at
@@ -104,7 +111,7 @@ class MarkerBitmapFactory(
      * separate layer.
      */
     fun pin(backgroundColor: Color): ImageBitmap {
-        val pinPx = with(density) { PIN_SIZE_DP.dp.toPx() }
+        val pinPx = with(density) { MARKER_PIN_HEIGHT_DP.dp.toPx() }
         val size = pinPx.roundToInt()
         return draw(size, size) {
             drawPath(scaledPin(pinPx), color = backgroundColor)
@@ -191,7 +198,7 @@ class MarkerBitmapFactory(
             else -> palette.markerIcon
         }
 
-        val pinPx = with(density) { PIN_SIZE_DP.dp.toPx() }
+        val pinPx = with(density) { MARKER_PIN_HEIGHT_DP.dp.toPx() }
         val topPadding = if (comments != null) with(density) { BADGE_TOP_PADDING_DP.dp.toPx() } else 0f
         val width = pinPx.roundToInt()
         val height = (pinPx + topPadding).roundToInt()
@@ -295,7 +302,6 @@ class MarkerBitmapFactory(
     }
 
     private companion object {
-        const val PIN_SIZE_DP = 48f
         const val GLYPH_TEXT_DP = 24f
         const val PIN_GLYPH_CENTER_RATIO = 0.40f
         const val BADGE_OFFSET_X_DP = 13f

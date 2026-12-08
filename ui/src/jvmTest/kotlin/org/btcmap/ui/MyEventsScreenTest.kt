@@ -1,5 +1,8 @@
 package org.btcmap.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -195,6 +199,76 @@ class MyEventsScreenTest {
             onNodeWithTag(MY_EVENTS_DUPLICATE_TAG_PREFIX + live.id).performClick()
         }
         assertEquals(listOf(live), duplicated)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun wideWindow_showsTheCardsBesideOneMapPane() {
+        var banners = 0
+        var paneEvents: List<MyEventUi> = emptyList()
+        var selected: Long? = null
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    Box(Modifier.requiredSize(1200.dp, 800.dp)) {
+                        MyEventsScreen(
+                            labels = TEST_MY_EVENTS_LABELS,
+                            load = { listOf(pending, live) },
+                            revoke = {},
+                            onDuplicate = {},
+                            map = { _, _ -> banners++ },
+                            overviewMap = { events, selectedId, _, _ ->
+                                paneEvents = events
+                                selected = selectedId
+                            },
+                        )
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(MY_EVENTS_CARD_TAG_PREFIX + pending.id)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            // The rail drops the per-card map banners: the pane shows where the
+            // events are instead, with one map runtime rather than one per card.
+            assertEquals(0, banners)
+            assertEquals(setOf(pending, live), paneEvents.toSet())
+            assertEquals(null, selected)
+
+            // Selecting a card drives the pane.
+            onNodeWithTag(MY_EVENTS_CARD_TAG_PREFIX + pending.id).performClick()
+            waitUntil(timeoutMillis = 5_000) { selected == pending.id }
+            onNodeWithText("Pending Meetup").assertIsDisplayed()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun narrowWindow_keepsTheMapBannerOnEachCard() {
+        var banners = 0
+        var paneRendered = false
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                        MyEventsScreen(
+                            labels = TEST_MY_EVENTS_LABELS,
+                            load = { listOf(pending, live) },
+                            revoke = {},
+                            onDuplicate = {},
+                            map = { _, _ -> banners++ },
+                            overviewMap = { _, _, _, _ -> paneRendered = true },
+                        )
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Pending Meetup").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(true, banners > 0)
+            assertEquals(false, paneRendered)
+        }
     }
 
     @Test

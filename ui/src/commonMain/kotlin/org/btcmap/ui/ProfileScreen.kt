@@ -49,6 +49,8 @@ import org.btcmap.saved.withLocalizedAreaNames
 import org.btcmap.saved.withLocalizedPlaceNames
 import org.btcmap.settings.Settings
 import org.btcmap.ui.map.EventMiniMap
+import org.btcmap.ui.map.EventsMapPoint
+import org.btcmap.ui.map.MyEventsMap
 import org.btcmap.ui.map.NoteMiniMap
 
 /** Test tags so a test can drive the profile forms. */
@@ -224,6 +226,20 @@ fun ProfileScreen(
                     styleUrl = mapStyleUrl,
                     styleJson = mapStyleJson,
                     palette = markerPalette(settings),
+                    modifier = mapModifier,
+                )
+            },
+            // The wide layout's single map pane: the event banners in the rail
+            // would each cost a map runtime, and one overview map shows the
+            // events' geography better than a stack of thumbnails.
+            overviewMap = { events, selectedId, onSelect, mapModifier ->
+                MyEventsMap(
+                    events = events.map { EventsMapPoint(it.id, it.lat, it.lon) },
+                    selectedId = selectedId,
+                    styleUrl = mapStyleUrl,
+                    styleJson = mapStyleJson,
+                    palette = markerPalette(settings),
+                    onSelect = onSelect,
                     modifier = mapModifier,
                 )
             },

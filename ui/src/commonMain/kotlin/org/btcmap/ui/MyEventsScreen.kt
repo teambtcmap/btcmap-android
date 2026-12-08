@@ -1,25 +1,37 @@
 package org.btcmap.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,8 +61,24 @@ const val MY_EVENTS_REVOKE_TAG_PREFIX = "my-events-revoke-"
 /** Test tag prefix for a card's duplicate button, keyed by the event id. */
 const val MY_EVENTS_DUPLICATE_TAG_PREFIX = "my-events-duplicate-"
 
-/** The height of the map banner at the top of each event card. */
-private val EVENT_CARD_MAP_HEIGHT = 140.dp
+/** Test tag prefix for a whole card, keyed by the event id. */
+const val MY_EVENTS_CARD_TAG_PREFIX = "my-events-card-"
+
+/**
+ * The window width at or above which the list splits off a map pane. It is the
+ * Material 3 expanded breakpoint, so phones and small tablets keep the
+ * single-column list.
+ */
+private val MY_EVENTS_WIDE_LAYOUT_WIDTH = 840.dp
+
+/** The width of the card rail beside the map on a wide window. */
+private val MY_EVENTS_LIST_PANE_WIDTH = 400.dp
+
+/**
+ * The banner's width-to-height ratio. A ratio rather than a fixed height keeps
+ * the banner proportional on a tablet-sized card instead of a thin strip.
+ */
+private const val EVENT_CARD_MAP_ASPECT = 2.5f
 
 /** A submitted event's review state, as the API reports it. */
 enum class MyEventStatus {
@@ -105,15 +133,21 @@ data class MyEventsLabels(
 )
 
 /**
- * The events the signed-in user has submitted, newest first, each a card with a
- * full-width map banner, its date and review status, and duplicate/revoke
- * actions. The list is loaded through [load] and revoked through [revoke], so the
- * host owns the API calls and the screen stays testable; [onDuplicate] hands an
- * event to the host to open a pre-filled add-event screen.
+ * The events the signed-in user has submitted, newest first, each a card with
+ * its date and review status and duplicate/revoke actions. The list is loaded
+ * through [load] and revoked through [revoke], so the host owns the API calls
+ * and the screen stays testable; [onDuplicate] hands an event to the host to
+ * open a pre-filled add-event screen.
  *
- * [map] renders the per-event banner; the host supplies it so a test can render
- * the list without a GPU. The screen carries no title of its own: the host shows
- * "My events" in its own title bar, and its back affordance leaves this screen.
+ * Below [MY_EVENTS_WIDE_LAYOUT_WIDTH] the cards sit in one column, each with a
+ * map banner; above it the screen splits into a card rail beside [overviewMap],
+ * which plots every event on one map and follows the card selection. The rail
+ * drops the banners then, since the pane already shows where the events are.
+ *
+ * [map] renders the per-event banner and [overviewMap] the wide layout's map
+ * pane; the host supplies both so a test can render the list without a GPU. The
+ * screen carries no title of its own: the host shows "My events" in its own
+ * title bar, and its back affordance leaves this screen.
  */
 @Composable
 fun MyEventsScreen(
@@ -123,11 +157,21 @@ fun MyEventsScreen(
     onDuplicate: (MyEventUi) -> Unit,
     modifier: Modifier = Modifier,
     map: @Composable (event: MyEventUi, modifier: Modifier) -> Unit = { _, _ -> },
+    overviewMap: @Composable (
+        events: List<MyEventUi>,
+        selectedId: Long?,
+        onSelect: (Long) -> Unit,
+        modifier: Modifier,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var events by remember { mutableStateOf<List<MyEventUi>>(emptyList()) }
+    // The event the wide layout's map pane highlights and flies to, and the
+    // card that drives it. A revoke drops the card, which also clears the
+    // selection because the pane only sees the events still in the list.
+    var selectedId by remember { mutableStateOf<Long?>(null) }
     val revoking = remember { mutableStateListOf<Long>() }
     val scope = rememberCoroutineScope()
 
@@ -140,6 +184,24 @@ fun MyEventsScreen(
             loadError = t.message ?: t.toString()
         } finally {
             loaded = true
+        }
+    }
+
+    fun revokeEvent(event: MyEventUi) {
+        actionError = null
+        scope.launch {
+            revoking.add(event.id)
+            try {
+                revoke(event)
+                // Revocation soft-deletes the event, so it is gone from
+                // /me/events; drop the card rather than refetch the list.
+                events = events.filterNot { it.id == event.id }
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                actionError = labels.revokeFailed
+            } finally {
+                revoking.remove(event.id)
+            }
         }
     }
 
@@ -160,44 +222,78 @@ fun MyEventsScreen(
 
         events.isEmpty() -> EmptyState(message = labels.empty, modifier = modifier)
 
-        else -> Column(modifier = modifier.fillMaxSize()) {
-            actionError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+        else -> BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            // Remembered outside the branches, so dragging a window across the
+            // breakpoint keeps the list's scroll position.
+            val listState = rememberLazyListState()
+            val selected = events.firstOrNull { it.id == selectedId }
+
+            // A card selected on the map scrolls into view; a card the user
+            // clicked is already visible, so it is left where it is.
+            LaunchedEffect(selected?.id) {
+                val id = selected?.id ?: return@LaunchedEffect
+                val index = events.indexOfFirst { it.id == id }
+                if (index < 0) return@LaunchedEffect
+                if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                    listState.animateScrollToItem(index)
+                }
             }
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(events, key = { it.id }) { event ->
-                    MyEventCard(
-                        event = event,
+
+            if (maxWidth >= MY_EVENTS_WIDE_LAYOUT_WIDTH) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .width(MY_EVENTS_LIST_PANE_WIDTH)
+                            .fillMaxHeight(),
+                    ) {
+                        actionError?.let { ActionErrorRow(it) }
+                        MyEventsList(
+                            events = events,
+                            labels = labels,
+                            revoking = revoking,
+                            listState = listState,
+                            showMaps = false,
+                            selectedId = selected?.id,
+                            onSelect = { selectedId = it },
+                            map = map,
+                            onDuplicate = onDuplicate,
+                            onRevoke = ::revokeEvent,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    VerticalDivider(modifier = Modifier.fillMaxHeight())
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        overviewMap(
+                            events,
+                            selected?.id,
+                            { selectedId = it },
+                            Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            } else {
+                // One column, capped and centred so a tablet-sized window does
+                // not stretch the cards edge to edge.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = CONTENT_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .fillMaxHeight(),
+                ) {
+                    actionError?.let { ActionErrorRow(it) }
+                    MyEventsList(
+                        events = events,
                         labels = labels,
-                        revoking = event.id in revoking,
+                        revoking = revoking,
+                        listState = listState,
+                        showMaps = true,
+                        selectedId = null,
+                        onSelect = null,
                         map = map,
-                        onDuplicate = { onDuplicate(event) },
-                        onRevoke = {
-                            actionError = null
-                            scope.launch {
-                                revoking.add(event.id)
-                                try {
-                                    revoke(event)
-                                    // Revocation soft-deletes the event, so it
-                                    // is gone from /me/events; drop the card
-                                    // rather than refetch the list.
-                                    events = events.filterNot { it.id == event.id }
-                                } catch (t: Throwable) {
-                                    t.rethrowIfCancellation()
-                                    actionError = labels.revokeFailed
-                                } finally {
-                                    revoking.remove(event.id)
-                                }
-                            }
-                        },
+                        onDuplicate = onDuplicate,
+                        onRevoke = ::revokeEvent,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -205,78 +301,182 @@ fun MyEventsScreen(
     }
 }
 
+/** The cards themselves, shared by the single-column and the rail layouts. */
+@Composable
+private fun MyEventsList(
+    events: List<MyEventUi>,
+    labels: MyEventsLabels,
+    revoking: List<Long>,
+    listState: LazyListState,
+    showMaps: Boolean,
+    selectedId: Long?,
+    onSelect: ((Long) -> Unit)?,
+    map: @Composable (event: MyEventUi, modifier: Modifier) -> Unit,
+    onDuplicate: (MyEventUi) -> Unit,
+    onRevoke: (MyEventUi) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier,
+    ) {
+        items(events, key = { it.id }) { event ->
+            MyEventCard(
+                event = event,
+                labels = labels,
+                revoking = event.id in revoking,
+                selected = event.id == selectedId,
+                showMap = showMaps,
+                onClick = onSelect?.let { select -> { select(event.id) } },
+                map = map,
+                onDuplicate = { onDuplicate(event) },
+                onRevoke = { onRevoke(event) },
+            )
+        }
+    }
+}
+
+/** The failure of a card action, above the list. */
+@Composable
+private fun ActionErrorRow(message: String) {
+    Text(
+        text = message,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
 @Composable
 private fun MyEventCard(
     event: MyEventUi,
     labels: MyEventsLabels,
     revoking: Boolean,
+    selected: Boolean,
+    showMap: Boolean,
+    /**
+     * Selects the card in the wide layout's map pane, or null where a card is
+     * not a selection target (the single-column layout).
+     */
+    onClick: (() -> Unit)?,
     onDuplicate: () -> Unit,
     onRevoke: () -> Unit,
     map: @Composable (event: MyEventUi, modifier: Modifier) -> Unit,
 ) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Column {
+    EventCardShell(
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.testTag(MY_EVENTS_CARD_TAG_PREFIX + event.id),
+    ) {
+        if (showMap) {
             // Full-width map banner; the card clips it to its rounded corners.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(EVENT_CARD_MAP_HEIGHT)
+                    .aspectRatio(EVENT_CARD_MAP_ASPECT)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 map(event, Modifier.fillMaxSize())
             }
+        }
 
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = event.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val time = eventTimeText(event.startsAt, event.endsAt, labels.dateRange)
-                Text(
-                    text = listOfNotNull(time.start, time.end).joinToString(" - "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                // Footer: the review state on the start, the actions on the end,
-                // so the card reads title -> date -> status/actions.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                ) {
-                    StatusPill(status = event.status, labels = labels)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = event.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val time = eventTimeText(event.startsAt, event.endsAt, labels.dateRange)
+            Text(
+                text = listOfNotNull(time.start, time.end).joinToString(" - "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            // Footer: the review state on the start, the actions on the end,
+            // so the card reads title -> date -> status/actions.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                StatusPill(status = event.status, labels = labels)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = onDuplicate,
+                        modifier = Modifier.testTag(MY_EVENTS_DUPLICATE_TAG_PREFIX + event.id),
+                    ) {
+                        Text(labels.duplicate)
+                    }
+                    if (event.status == MyEventStatus.Pending) {
                         TextButton(
-                            onClick = onDuplicate,
-                            modifier = Modifier.testTag(MY_EVENTS_DUPLICATE_TAG_PREFIX + event.id),
+                            onClick = onRevoke,
+                            enabled = !revoking,
+                            modifier = Modifier.testTag(MY_EVENTS_REVOKE_TAG_PREFIX + event.id),
                         ) {
-                            Text(labels.duplicate)
-                        }
-                        if (event.status == MyEventStatus.Pending) {
-                            TextButton(
-                                onClick = onRevoke,
-                                enabled = !revoking,
-                                modifier = Modifier.testTag(MY_EVENTS_REVOKE_TAG_PREFIX + event.id),
-                            ) {
-                                if (revoking) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                } else {
-                                    Text(labels.revoke)
-                                }
+                            if (revoking) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            } else {
+                                Text(labels.revoke)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * The card's frame: outlined, tinted on hover with a mouse and in the primary
+ * container when it is the selected event, and clickable only where the card has
+ * an action of its own.
+ */
+@Composable
+private fun EventCardShell(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val colors = CardDefaults.outlinedCardColors(
+        containerColor = when {
+            selected -> MaterialTheme.colorScheme.secondaryContainer
+            hovered -> MaterialTheme.colorScheme.surfaceVariant
+            else -> MaterialTheme.colorScheme.surface
+        },
+    )
+    val border = if (selected) {
+        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        CardDefaults.outlinedCardBorder()
+    }
+
+    if (onClick != null) {
+        OutlinedCard(
+            onClick = onClick,
+            interactionSource = interaction,
+            colors = colors,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+            content = content,
+        )
+    } else {
+        OutlinedCard(
+            colors = colors,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+            content = content,
+        )
     }
 }
 
