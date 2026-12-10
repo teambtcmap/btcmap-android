@@ -438,7 +438,8 @@ internal fun MapRoute(
             usingOpenFreeMap = services.usingOpenFreeMap,
             labels = labels.eventScreen,
             onDismiss = { sheetEvent = null },
-            onOpenWebsite = event.website?.let { url -> { platform.openUrl(url.toString()) } },
+            onOpenUrl = { platform.openUrl(it) },
+            onOpenFullScreen = { onNavigate(AppRoute.EventDetails(event)) },
             onDirections = { platform.openDirections(event.lat, event.lon) },
             // Editing is the server's privileged path (event manager, admin or
             // root), so the pencil is drawn only for a user who may use it.

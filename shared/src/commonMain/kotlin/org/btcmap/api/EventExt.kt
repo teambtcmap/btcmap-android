@@ -17,6 +17,7 @@ internal fun GetEventsDeltaItem.toEvent(): Event = eventOf(
     startsAt = startsAt,
     endsAt = endsAt,
     placeOsmId = placeOsmId,
+    description = description,
     updatedAt = updatedAt.toInstant(),
     deletedAt = deletedAt?.toInstant(),
 )

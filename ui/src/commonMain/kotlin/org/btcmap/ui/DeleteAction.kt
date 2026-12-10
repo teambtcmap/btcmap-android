@@ -35,42 +35,40 @@ data class DeleteActionLabels(
 )
 
 /**
- * A destructive delete action for a toolbar: a delete icon that opens a
- * confirmation and then runs [onDelete]. When [onDelete] is null — the signed-in
- * user may not delete this item — no action is drawn at all.
+ * A delete action's confirmation, decoupled from its trigger: [available] is
+ * whether the user may delete, and [request] opens the confirmation. The dialog
+ * itself is drawn where the handle is remembered, so a toolbar icon and an
+ * overflow menu item can share one confirmation.
+ */
+class DeleteActionHandle internal constructor(
+    val available: Boolean,
+    private val open: () -> Unit,
+) {
+    fun request() = open()
+}
+
+/**
+ * Remembers [onDelete]'s confirmation and draws it when requested. When
+ * [onDelete] is null — the user may not delete this item — [DeleteActionHandle.available]
+ * is false and [DeleteActionHandle.request] does nothing; no trigger should be
+ * drawn at all.
  *
  * [onDeleted] runs after a successful delete so the host can leave the screen. A
  * failure keeps the confirmation open with [DeleteActionLabels.failed] shown, so
- * a retry is one tap away. The test tags are optional so each host can key its
- * own.
+ * a retry is one tap away. The tags are optional so each host can key its own.
  */
 @Composable
-fun DeleteAction(
+fun rememberDeleteActionHandle(
     labels: DeleteActionLabels,
     onDelete: (suspend () -> Unit)?,
     onDeleted: () -> Unit,
-    modifier: Modifier = Modifier,
-    deleteTag: String? = null,
     confirmTag: String? = null,
     errorTag: String? = null,
-) {
-    val delete = onDelete ?: return
-
+): DeleteActionHandle {
     var confirming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-
-    IconButton(
-        onClick = {
-            failed = false
-            confirming = true
-        },
-        enabled = !deleting,
-        modifier = modifier.then(if (deleteTag != null) Modifier.testTag(deleteTag) else Modifier),
-    ) {
-        MaterialSymbol(glyph = "delete", contentDescription = labels.delete)
-    }
 
     if (confirming) {
         AlertDialog(
@@ -95,6 +93,7 @@ fun DeleteAction(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        val delete = onDelete ?: return@TextButton
                         scope.launch {
                             deleting = true
                             failed = false
@@ -135,5 +134,52 @@ fun DeleteAction(
                 }
             },
         )
+    }
+
+    return remember(onDelete != null) {
+        DeleteActionHandle(
+            available = onDelete != null,
+            open = {
+                failed = false
+                confirming = true
+            },
+        )
+    }
+}
+
+/**
+ * A destructive delete action for a toolbar: a delete icon that opens a
+ * confirmation and then runs [onDelete]. When [onDelete] is null — the signed-in
+ * user may not delete this item — no action is drawn at all.
+ *
+ * [onDeleted] runs after a successful delete so the host can leave the screen. A
+ * failure keeps the confirmation open with [DeleteActionLabels.failed] shown, so
+ * a retry is one tap away. The test tags are optional so each host can key its
+ * own.
+ */
+@Composable
+fun DeleteAction(
+    labels: DeleteActionLabels,
+    onDelete: (suspend () -> Unit)?,
+    onDeleted: () -> Unit,
+    modifier: Modifier = Modifier,
+    deleteTag: String? = null,
+    confirmTag: String? = null,
+    errorTag: String? = null,
+) {
+    val handle = rememberDeleteActionHandle(
+        labels = labels,
+        onDelete = onDelete,
+        onDeleted = onDeleted,
+        confirmTag = confirmTag,
+        errorTag = errorTag,
+    )
+    if (!handle.available) return
+
+    IconButton(
+        onClick = handle::request,
+        modifier = modifier.then(if (deleteTag != null) Modifier.testTag(deleteTag) else Modifier),
+    ) {
+        MaterialSymbol(glyph = "delete", contentDescription = labels.delete)
     }
 }

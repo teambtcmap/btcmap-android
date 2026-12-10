@@ -21,6 +21,7 @@ internal fun eventOf(
     startsAt: Instant,
     endsAt: Instant?,
     placeOsmId: String? = null,
+    description: String? = null,
     updatedAt: Instant = Instant.fromEpochSeconds(0),
     deletedAt: Instant? = null,
 ): Event = Event(
@@ -32,6 +33,7 @@ internal fun eventOf(
     startsAt = startsAt,
     endsAt = endsAt,
     placeOsmId = placeOsmId,
+    description = description,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
 )

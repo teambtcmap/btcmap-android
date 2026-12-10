@@ -7,6 +7,7 @@ const val LAT = "lat"
 const val LON = "lon"
 const val NAME = "name"
 const val WEBSITE = "website"
+const val DESCRIPTION = "description"
 const val STARTS_AT = "starts_at"
 const val ENDS_AT = "ends_at"
 const val PLACE_OSM_ID = "place_osm_id"
@@ -20,6 +21,7 @@ const val CREATE = """
         $LON REAL NOT NULL,
         $NAME TEXT NOT NULL,
         $WEBSITE TEXT,
+        $DESCRIPTION TEXT,
         $STARTS_AT TEXT NOT NULL,
         $ENDS_AT TEXT,
         $PLACE_OSM_ID TEXT,

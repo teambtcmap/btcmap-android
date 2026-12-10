@@ -53,6 +53,7 @@ class BundledEventsTest {
               "starts_at": "2026-11-01T09:00:00+07:00",
               "ends_at": "2026-11-02T23:00:00+07:00",
               "updated_at": "2026-03-01T12:00:00Z",
+              "description": "All paces welcome",
               "unknown": "ignored"
             }
         """.trimIndent()
@@ -64,6 +65,7 @@ class BundledEventsTest {
         Assert.assertEquals(99.0156, event.lon, 0.0)
         Assert.assertEquals("Bitcoin Half Marathon", event.name)
         Assert.assertEquals("https://www.bitcoinmarathon.org/", event.website.toString())
+        Assert.assertEquals("All paces welcome", event.description)
         Assert.assertEquals(Instant.parse("2026-11-01T09:00:00+07:00"), event.startsAt)
         Assert.assertEquals(Instant.parse("2026-11-02T23:00:00+07:00"), event.endsAt)
         Assert.assertEquals(Instant.parse("2026-03-01T12:00:00Z"), event.updatedAt)
@@ -87,6 +89,7 @@ class BundledEventsTest {
 
         Assert.assertNull(event.website)
         Assert.assertNull(event.endsAt)
+        Assert.assertNull(event.description)
     }
 
     @Test
@@ -166,7 +169,7 @@ class BundledEventsTest {
         val db = createDatabase()
         val json = """
             [
-              {"id":1,"lat":1.0,"lon":2.0,"name":"One","website":"https://example.com","starts_at":"2026-11-01T09:00:00Z","ends_at":"2026-11-02T09:00:00Z","updated_at":"2026-03-01T12:00:00Z"},
+              {"id":1,"lat":1.0,"lon":2.0,"name":"One","website":"https://example.com","description":"All paces welcome","starts_at":"2026-11-01T09:00:00Z","ends_at":"2026-11-02T09:00:00Z","updated_at":"2026-03-01T12:00:00Z"},
               {"id":2,"lat":3.0,"lon":4.0,"name":"Two","starts_at":"2026-12-01T09:00:00Z","updated_at":"2026-04-01T12:00:00Z"}
             ]
         """.trimIndent()
@@ -181,6 +184,7 @@ class BundledEventsTest {
         Assert.assertNotNull(first)
         Assert.assertEquals("One", first!!.name)
         Assert.assertEquals("https://example.com", first.website.toString())
+        Assert.assertEquals("All paces welcome", first.description)
         Assert.assertEquals(Instant.parse("2026-11-02T09:00:00Z"), first.endsAt)
         Assert.assertEquals(Instant.parse("2026-03-01T12:00:00Z"), first.updatedAt)
 

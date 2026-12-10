@@ -150,6 +150,25 @@ private const val VERSION_110_EVENT_CREATE = """
 """
 
 /**
+ * The `event` table as it shipped through schema version 112, before events
+ * cached the API's description. Migration 112 adds the column.
+ */
+private const val VERSION_111_EVENT_CREATE = """
+    CREATE TABLE event (
+        id INTEGER PRIMARY KEY NOT NULL,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        name TEXT NOT NULL,
+        website TEXT,
+        starts_at TEXT NOT NULL,
+        ends_at TEXT,
+        place_osm_id TEXT,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+    );
+"""
+
+/**
  * The `place` table as it shipped through schema version 106, before
  * `localized_opening_hours` was dropped. Migration 106 rebuilds it without the
  * column. The earlier version helpers use it too: those releases shipped the
@@ -444,6 +463,32 @@ class DatabaseTest {
                 db.event.selectMaxUpdatedAt(),
             )
             Assert.assertEquals("Meetup", db.event.selectById(1L)!!.name)
+        } finally {
+            db.conn.close()
+        }
+    }
+
+    @Test
+    fun version112Database_isMigratedWithTheDescriptionColumn() = runBlocking<Unit> {
+        val path = existingPath()
+        // Reproduces the last schema before events cached their description:
+        // version 112 with the event table but without the column.
+        createVersion112Database(path)
+
+        val db = Database(BundledSQLiteDriver(), path).apply { connect() }
+
+        try {
+            // Migration 112 adds the column and rewinds the delta cursor, so the
+            // next sync re-reads every event and fills the description instead
+            // of leaving the cached rows looking undescribed, which the edit
+            // form would then submit as an explicit null and clear.
+            Assert.assertEquals(Database.VERSION, userVersion(db.conn))
+            Assert.assertTrue(eventColumns(db.conn).contains("description"))
+            Assert.assertEquals(
+                Instant.parse("2000-01-01T00:00:00Z"),
+                db.event.selectMaxUpdatedAt(),
+            )
+            Assert.assertEquals("node/14385962692", db.event.selectById(1L)!!.placeOsmId)
         } finally {
             db.conn.close()
         }
@@ -812,6 +857,39 @@ class DatabaseTest {
                     "'local_cafe', 'Cafe', 'Mo-Fr 08:00-18:00', '{\"en\":\"Mo-Fr 08:00-18:00\"}');"
             )
             conn.execSQL("PRAGMA user_version=106;")
+        } finally {
+            conn.close()
+        }
+    }
+
+    /**
+     * The schema as of version 112: the current tables, with the event table
+     * still missing its `description` column.
+     */
+    private fun createVersion112Database(path: String) {
+        val conn = BundledSQLiteDriver().open(path)
+        try {
+            conn.execSQL(VERSION_106_PLACE_CREATE)
+            conn.execSQL(VERSION_111_EVENT_CREATE)
+            conn.execSQL(org.btcmap.db.table.comment.CREATE)
+            conn.execSQL(org.btcmap.db.table.area.CREATE)
+            conn.execSQL(org.btcmap.db.table.preference.CREATE)
+            conn.execSQL(org.btcmap.db.table.note.CREATE)
+            conn.execSQL(org.btcmap.db.table.comment.CREATE_INDEX_PLACE_ID_CREATED_AT)
+            conn.execSQL(org.btcmap.db.table.comment.CREATE_INDEX_UPDATED_AT)
+            conn.execSQL(org.btcmap.db.table.place.CREATE_INDEX_UPDATED_AT)
+            conn.execSQL(org.btcmap.db.table.place.CREATE_INDEX_OSM_ID)
+            conn.execSQL(org.btcmap.db.table.place.CREATE_INDEX_BOUNDS)
+            conn.execSQL(org.btcmap.db.table.event.CREATE_INDEX_UPDATED_AT)
+            conn.execSQL(org.btcmap.db.table.event.CREATE_INDEX_BOUNDS)
+            conn.execSQL(org.btcmap.db.table.area.CREATE_INDEX_UPDATED_AT)
+            conn.execSQL(
+                "INSERT INTO event " +
+                    "(id, lat, lon, name, starts_at, place_osm_id, updated_at) " +
+                    "VALUES (1, 1.0, 2.0, 'Meetup', '2026-11-01T09:00:00Z', " +
+                    "'node/14385962692', '2026-01-02T00:00:00Z');"
+            )
+            conn.execSQL("PRAGMA user_version=112;")
         } finally {
             conn.close()
         }

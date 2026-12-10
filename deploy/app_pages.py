@@ -39,6 +39,11 @@ API_TIMEOUT_SECONDS = 3
 EVENT_PATH = re.compile(r"^/events?/(\d+)/?$")
 SHELL_TITLE = "<title>BTC Map</title>"
 
+# An inline markdown link, as the API's event descriptions carry them. Scrapers
+# show the tag's text verbatim, so a preview of `[Taste Bar](https://…)` would
+# read as the raw syntax instead of the label.
+MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+
 MONTHS = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -96,12 +101,23 @@ def event_title(event):
     return f"{name} - BTC Map"
 
 
+def plain_description(text):
+    """[text] with markdown link syntax reduced to its label."""
+    return MARKDOWN_LINK.sub(r"\1", text)
+
+
 def page_head(event, event_id):
     """The tags that make a shared event link preview, one per line."""
     name = (event.get("name") or "").strip() or "Bitcoin event"
     title = event_title(event)
     dates = event_dates(event)
-    description = "Find places to spend sats wherever you are."
+    # The submitter's own text makes a better preview than the generic tagline;
+    # its markdown links are reduced to their labels (scrapers show the tag's
+    # text as-is) and its line breaks collapsed, because a meta description is
+    # one line.
+    description = " ".join(plain_description(event.get("description") or "").split())
+    if not description:
+        description = "Find places to spend sats wherever you are."
     if dates:
         description = f"{name}, {dates}. {description}"
 

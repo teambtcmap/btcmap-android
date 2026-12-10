@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
@@ -25,11 +26,14 @@ import org.btcmap.api.getPlaceOsmId
 import org.btcmap.dbstats.BundleStats
 import org.btcmap.dbstats.DATABASE_BUNDLES
 import org.btcmap.dbstats.readBundles
+import org.btcmap.db.table.event.Event
+import org.btcmap.event.displayWebsite
 import org.btcmap.i18n.Strings
 import org.btcmap.map.UpdateNotificationController
 import org.btcmap.platform.ioDispatcher
 import org.btcmap.place.toOsmUrl
 import org.btcmap.ui.AppPlatform
+import org.btcmap.util.markdownLinksAsText
 import org.btcmap.util.userFacingMessage
 
 /** The Android implementation of the shared [AppPlatform]. */
@@ -153,6 +157,37 @@ class AndroidAppPlatform(
         activity.startActivity(
             Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), null),
         )
+    }
+
+    /**
+     * The calendar app's own new-event editor, pre-filled: the insert intent is
+     * permission-free (the user confirms in the calendar app) and needs no `.ics`
+     * file to hand over. The event's website joins the description, since the
+     * insert extras have no URL field.
+     */
+    override fun addEventToCalendar(event: Event) {
+        val details = buildList {
+            event.description?.takeIf { it.isNotBlank() }?.let { add(markdownLinksAsText(it)) }
+            event.displayWebsite?.let { add(it.toString()) }
+        }.joinToString("\n\n")
+
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.startsAt.toEpochMilliseconds())
+            .putExtra(CalendarContract.Events.TITLE, event.name)
+            .putExtra(CalendarContract.Events.EVENT_LOCATION, "${event.lat},${event.lon}")
+        event.endsAt?.let {
+            intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it.toEpochMilliseconds())
+        }
+        if (details.isNotEmpty()) {
+            intent.putExtra(CalendarContract.Events.DESCRIPTION, details)
+        }
+
+        try {
+            activity.startActivity(Intent.createChooser(intent, null))
+        } catch (_: ActivityNotFoundException) {
+            activity.showMessage(Strings.current()["event_add_to_calendar_failed"])
+        }
     }
 
     override suspend fun pickPhotos(): List<ByteArray> = photoPicker()

@@ -91,6 +91,13 @@ class ValidateTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bundle_events.validate([event(website=5)])
 
+    def test_rejects_non_string_description(self):
+        with self.assertRaises(RuntimeError):
+            bundle_events.validate([event(description=5)])
+
+    def test_accepts_a_description(self):
+        bundle_events.validate([event(description="Weekly meetup, all welcome")])
+
     def test_rejects_invalid_timestamps(self):
         for field in ("starts_at", "ends_at", "updated_at"):
             for value in ("", "not-a-date", "2026-11-01T09:00:00", 5):

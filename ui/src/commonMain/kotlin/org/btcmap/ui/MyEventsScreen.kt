@@ -102,7 +102,8 @@ enum class MyEventStatus {
 /**
  * One of the signed-in user's submitted events: enough to render it and to seed
  * a duplicate. [startsAtLocal] and [endsAtLocal] are the event's own wall-clock
- * times (no offset), so repeating it keeps the same local hour.
+ * times (no offset), so repeating it keeps the same local hour. [description] is
+ * the free-form text, empty when the event has none.
  */
 data class MyEventUi(
     val id: Long,
@@ -115,6 +116,7 @@ data class MyEventUi(
     val status: MyEventStatus,
     val startsAtLocal: String,
     val endsAtLocal: String?,
+    val description: String = "",
 )
 
 /** The my-events screen's strings, so it stays resource-free. */

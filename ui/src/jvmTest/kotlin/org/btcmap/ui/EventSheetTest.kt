@@ -6,11 +6,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import org.btcmap.db.table.event.Event
 import org.btcmap.ui.map.MarkerPalette
 import org.btcmap.util.toUrl
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.time.Instant
 
 /**
@@ -25,7 +27,7 @@ class EventSheetTest {
         lat = 7.8,
         lon = 98.3,
         name = "Phuket Bitcoin Meetup",
-        website = "https://btcmap.org".toUrl(),
+        website = "https://example.com/meetup".toUrl(),
         startsAt = Instant.parse("2026-11-01T18:00:00Z"),
         endsAt = Instant.parse("2026-11-01T20:00:00Z"),
     )
@@ -54,7 +56,8 @@ class EventSheetTest {
                         usingOpenFreeMap = true,
                         labels = TEST_EVENT_SCREEN_LABELS,
                         onDismiss = {},
-                        onOpenWebsite = {},
+                        onOpenUrl = {},
+                        onOpenFullScreen = {},
                         onDirections = {},
                         onEdit = {},
                         onDelete = {},
@@ -64,9 +67,57 @@ class EventSheetTest {
             onNodeWithText("Phuket Bitcoin Meetup").assertIsDisplayed()
             onNodeWithContentDescription("Directions").assertIsDisplayed()
             onNodeWithContentDescription("Edit event").assertIsDisplayed()
+            onNodeWithContentDescription("Open full screen").assertIsDisplayed()
             onNodeWithTag(EVENT_EDIT_TAG).assertIsDisplayed()
             onNodeWithTag(EVENT_DELETE_TAG).assertIsDisplayed()
             onNodeWithTag(EVENT_WEBSITE_TAG).assertExists()
+        }
+    }
+
+    @Test
+    fun openFullScreen_callsBack() {
+        var opened = 0
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventSheet(
+                        event = event,
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onDismiss = {},
+                        onOpenFullScreen = { opened++ },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_FULL_SCREEN_TAG).performClick()
+        }
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun drawsNoFullScreenActionWhenTheHostDoesNotOfferIt() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventSheet(
+                        event = event,
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onDismiss = {},
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_FULL_SCREEN_TAG).assertDoesNotExist()
         }
     }
 

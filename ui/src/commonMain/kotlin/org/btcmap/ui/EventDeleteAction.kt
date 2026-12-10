@@ -74,6 +74,30 @@ fun rememberEventDeleteState(
 }
 
 /**
+ * The event delete action's confirmation, without its trigger, for a screen that
+ * offers delete as an overflow menu item as well as a toolbar icon. The dialog
+ * is drawn where the handle is remembered.
+ */
+@Composable
+fun rememberEventDeleteActionHandle(
+    labels: EventScreenLabels,
+    onDelete: (suspend () -> Unit)?,
+    onDeleted: () -> Unit,
+): DeleteActionHandle = rememberDeleteActionHandle(
+    labels = DeleteActionLabels(
+        delete = labels.delete,
+        title = labels.deleteConfirmTitle,
+        message = labels.deleteConfirmMessage,
+        failed = labels.deleteFailed,
+        cancel = labels.cancel,
+    ),
+    onDelete = onDelete,
+    onDeleted = onDeleted,
+    confirmTag = EVENT_DELETE_CONFIRM_TAG,
+    errorTag = EVENT_DELETE_ERROR_TAG,
+)
+
+/**
  * The event delete action for a screen's top bar: a delete icon that opens a
  * confirmation and then runs [onDelete]. When [onDelete] is null — the signed-in
  * user may not delete this event — no action is drawn at all.

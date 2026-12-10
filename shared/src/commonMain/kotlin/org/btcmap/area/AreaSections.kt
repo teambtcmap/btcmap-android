@@ -132,6 +132,7 @@ private fun Event.toGetEventsItem(): GetEventsItem {
         lon = lon,
         name = name,
         website = website,
+        description = description,
         startsAt = startsAt,
         endsAt = endsAt,
         placeOsmId = placeOsmId,

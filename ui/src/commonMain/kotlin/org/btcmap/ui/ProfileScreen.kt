@@ -214,6 +214,7 @@ fun ProfileScreen(
                         status = MyEventStatus.fromValue(event.status),
                         startsAtLocal = event.startsAtLocal,
                         endsAtLocal = event.endsAtLocal,
+                        description = event.description.orEmpty(),
                     )
                 }
             },

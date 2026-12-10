@@ -31,9 +31,16 @@ sealed interface AppRoute {
 
     /**
      * Editing an existing event (see `AddEventScreen`), reached from the map's
-     * event sheet by an event manager, admin or root.
+     * event sheet or the event screen by an event manager, admin or root.
+     *
+     * [fromDetails] is whether the form was opened from the event's own screen:
+     * its "back to the map" then drops that screen too, since its copy of the
+     * event is now stale.
      */
-    data class EditEvent(val event: Event) : AppRoute
+    data class EditEvent(
+        val event: Event,
+        val fromDetails: Boolean = false,
+    ) : AppRoute
 
     /**
      * Adding a place at a map position (see `AddPlaceScreen`). The optional
@@ -69,6 +76,7 @@ sealed interface AppRoute {
         val website: String = "",
         val startsAt: LocalDateTime? = null,
         val endsAt: LocalDateTime? = null,
+        val description: String = "",
     ) : AppRoute
 
     /** Reporting the state of a place (see `ReportPlaceScreen`). */

@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -227,6 +228,11 @@ import org.btcmap.ui.AreaStrings
 import org.btcmap.ui.EventScreen
 import org.btcmap.ui.EventScreenLabels
 import org.btcmap.ui.EventDeleteAction
+import org.btcmap.ui.EventDeleteMenuItem
+import org.btcmap.ui.EventEditAction
+import org.btcmap.ui.EventEditMenuItem
+import org.btcmap.ui.EVENT_DELETE_TAG
+import org.btcmap.ui.rememberEventDeleteActionHandle
 import org.btcmap.ui.EventSheet
 import org.btcmap.ui.rememberEventDeleteState
 import org.btcmap.ui.areaChipPalette
@@ -247,6 +253,7 @@ import org.btcmap.area.osmEditUrl
 import org.btcmap.area.websiteDisplayText
 import org.btcmap.db.table.area.Area
 import org.btcmap.db.table.event.Event
+import org.btcmap.event.withoutEventWebsitePlaceholder
 import org.btcmap.db.table.place.Place
 import org.btcmap.i18n.getLocalizedDescription
 import org.btcmap.i18n.getLocalizedName
@@ -537,6 +544,10 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                     // The event the edit screen was opened for. Carried in state
                     // because the form seeds itself from the event's fields.
                     var editEvent by remember { mutableStateOf<Event?>(null) }
+                    // Whether the form was opened from the event screen rather
+                    // than the sheet: its "back to the map" then drops the now
+                    // stale event screen too.
+                    var editFromEventScreen by remember { mutableStateOf(false) }
 
                     var isAdmin by remember { mutableStateOf(false) }
                     var canManageEvents by remember { mutableStateOf(false) }
@@ -1034,6 +1045,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                             initialWebsite = addEvent?.website.orEmpty(),
                             initialStartsAt = addEvent?.startsAt?.toLocalDateTimeOrNull(),
                             initialEndsAt = addEvent?.endsAt?.toLocalDateTimeOrNull(),
+                            initialDescription = addEvent?.description.orEmpty(),
                             submit = { draft ->
                                 api.submitEvent(
                                     lat = draft.lat,
@@ -1043,6 +1055,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                     startsAt = draft.startsAt,
                                     endsAt = draft.endsAt,
                                     placeOsmId = draft.placeOsmId,
+                                    description = draft.description,
                                 )
                             },
                             onBack = { nav.pop() },
@@ -1062,6 +1075,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                 initialWebsite = event.website?.toString().orEmpty(),
                                 initialStartsAt = event.startsAt.toDeviceLocalDateTime(),
                                 initialEndsAt = event.endsAt?.toDeviceLocalDateTime(),
+                                initialDescription = event.description.orEmpty(),
                                 initialOsmId = event.placeOsmId.orEmpty(),
                                 submit = { draft ->
                                     api.editEvent(
@@ -1073,9 +1087,17 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                         startsAt = draft.startsAt.toDeviceApiTimestamp(),
                                         endsAt = draft.endsAt?.toDeviceApiTimestamp(),
                                         placeOsmId = draft.placeOsmId,
+                                        description = draft.description,
                                     )
                                 },
-                                onBack = { nav.pop() },
+                                onBack = {
+                                    if (editFromEventScreen) {
+                                        nav.pop()
+                                        nav.pop()
+                                    } else {
+                                        nav.pop()
+                                    }
+                                },
                             )
                         }
 
@@ -1186,9 +1208,10 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                         lat = event.lat,
                                         lon = event.lon,
                                         name = event.name,
-                                        website = event.website?.toString().orEmpty(),
+                                        website = event.website.withoutEventWebsitePlaceholder()?.toString().orEmpty(),
                                         startsAt = event.startsAt,
                                         endsAt = event.endsAt,
+                                        description = event.description.orEmpty(),
                                     )
                                 }
                             },
@@ -1559,6 +1582,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                                     website = event.website,
                                                     startsAt = event.startsAtLocal,
                                                     endsAt = event.endsAtLocal,
+                                                    description = event.description,
                                                 )
                                                 nav.push(Route.AddEvent)
                                             },
@@ -1615,27 +1639,69 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                 LaunchedEffect(Unit) { nav.pop() }
                             } else {
                                 val delete = rememberEventDeleteState(db, api, event.id)
+                                val deleteHandle = rememberEventDeleteActionHandle(
+                                    labels = EVENT_SCREEN_LABELS,
+                                    onDelete = if (delete.canDelete) {
+                                        {
+                                            if (delete.withRpc) {
+                                                api.deleteEvent(event.id)
+                                            } else {
+                                                api.revokeEvent(event.id)
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onDeleted = { nav.pop() },
+                                )
+                                val editAction: (() -> Unit)? = if (canManageEvents) {
+                                    {
+                                        editEvent = event
+                                        editFromEventScreen = true
+                                        nav.push(Route.EditEvent)
+                                    }
+                                } else {
+                                    null
+                                }
 
                                 ScreenPage(
                                     title = event.name,
                                     onBack = { nav.pop() },
                                     actions = {
-                                        EventDeleteAction(
-                                            labels = EVENT_SCREEN_LABELS,
-                                            onDelete = if (delete.canDelete) {
-                                                {
-                                                    if (delete.withRpc) {
-                                                        api.deleteEvent(event.id)
-                                                    } else {
-                                                        api.revokeEvent(event.id)
-                                                    }
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            onDeleted = { nav.pop() },
-                                        )
+                                        EventEditAction(EVENT_SCREEN_LABELS, editAction)
+                                        if (deleteHandle.available) {
+                                            IconButton(
+                                                onClick = deleteHandle::request,
+                                                modifier = Modifier.testTag(EVENT_DELETE_TAG),
+                                            ) {
+                                                MaterialSymbol(
+                                                    glyph = "delete",
+                                                    contentDescription = EVENT_SCREEN_LABELS.delete,
+                                                )
+                                            }
+                                        }
                                     },
+                                    overflowActions = if (
+                                        editAction != null || deleteHandle.available
+                                    ) {
+                                        { dismiss ->
+                                            if (editAction != null) {
+                                                EventEditMenuItem(EVENT_SCREEN_LABELS) {
+                                                    dismiss()
+                                                    editAction()
+                                                }
+                                            }
+                                            if (deleteHandle.available) {
+                                                EventDeleteMenuItem(EVENT_SCREEN_LABELS) {
+                                                    dismiss()
+                                                    deleteHandle.request()
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    overflowContentDescription = LABELS.moreActions,
                                 ) {
                                     EventScreen(
                                         event = event,
@@ -1646,9 +1712,14 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                         iconFont = iconFont,
                                         usingOpenFreeMap = true,
                                         labels = EVENT_SCREEN_LABELS,
-                                        onOpenWebsite = event.website?.let { url ->
-                                            { openUrl(url.toString()) }
+                                        onOpenUrl = { openUrl(it) },
+                                        onDirections = {
+                                            openUrl(
+                                                "https://www.openstreetmap.org/?mlat=${event.lat}" +
+                                                    "&mlon=${event.lon}#map=17/${event.lat}/${event.lon}",
+                                            )
                                         },
+                                        onAddToCalendar = { openEventInCalendar(event) },
                                     )
                                 }
                             }
@@ -1685,8 +1756,10 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                 usingOpenFreeMap = true,
                                 labels = EVENT_SCREEN_LABELS,
                                 onDismiss = { mapSheetEvent = null },
-                                onOpenWebsite = event.website?.let { url ->
-                                    { openUrl(url.toString()) }
+                                onOpenUrl = { openUrl(it) },
+                                onOpenFullScreen = {
+                                    selectedEvent = event
+                                    nav.push(Route.Event)
                                 },
                                 onDirections = {
                                     openUrl(
@@ -1698,6 +1771,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                     {
                                         mapSheetEvent = null
                                         editEvent = event
+                                        editFromEventScreen = false
                                         nav.push(Route.EditEvent)
                                     }
                                 } else {
@@ -2009,6 +2083,7 @@ private data class AddEventPrefill(
     val website: String = "",
     val startsAt: String? = null,
     val endsAt: String? = null,
+    val description: String = "",
 )
 
 /**
@@ -2177,7 +2252,7 @@ private fun renderScreen(spec: String) {
                         busy = false,
                         submitted = false,
                         labels = ADD_EVENT_LABELS,
-                        onSubmit = { _, _, _, _, _ -> },
+                        onSubmit = { _, _, _, _, _, _ -> },
                         onBack = {},
                     )
 

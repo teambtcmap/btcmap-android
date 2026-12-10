@@ -2,6 +2,7 @@ package org.btcmap.ui
 
 import kotlinx.coroutines.flow.StateFlow
 import org.btcmap.api.ActivityFeedItem
+import org.btcmap.db.table.event.Event
 import org.btcmap.dbstats.BundleStats
 
 /**
@@ -34,6 +35,13 @@ interface AppPlatform {
 
     /** Opens a maps app with directions to [lat]/[lon]. */
     fun openDirections(lat: Double, lon: Double)
+
+    /**
+     * Hands the event to the platform's calendar: Android opens the calendar
+     * app's new-event editor with the event filled in, while the browser
+     * downloads the event as an `.ics` file for the system to open.
+     */
+    fun addEventToCalendar(event: Event)
 
     /**
      * Asks the user for evidence photos (taking or choosing) and returns them

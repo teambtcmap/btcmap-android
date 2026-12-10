@@ -58,6 +58,40 @@ class EventQueriesTest {
         Assert.assertEquals(42L, result!!.id)
         Assert.assertEquals("London BTC", result.name)
         Assert.assertNull(result.endsAt)
+        Assert.assertNull(result.description)
+    }
+
+    @Test
+    fun insert_and_selectDescription() = runBlocking<Unit> {
+        val db = createDatabase()
+        db.event.insert(
+            listOf(
+                Event(
+                    id = 1L,
+                    lat = 40.7128,
+                    lon = -74.0060,
+                    name = "Meetup",
+                    website = null,
+                    startsAt = Instant.parse("2024-06-01T18:00:00Z"),
+                    endsAt = null,
+                    description = "Weekly meetup, all welcome",
+                )
+            )
+        )
+
+        val result = db.event.selectById(1L)
+
+        Assert.assertEquals("Weekly meetup, all welcome", result!!.description)
+    }
+
+    @Test
+    fun insert_replacesTheDescriptionOfAnExistingEvent() = runBlocking<Unit> {
+        val db = createDatabase()
+        db.event.insert(listOf(event(id = 1L).copy(description = "first")))
+        db.event.insert(listOf(event(id = 1L).copy(description = null)))
+
+        // A cleared description must win over the stored one, not be skipped.
+        Assert.assertNull(db.event.selectById(1L)!!.description)
     }
 
     @Test

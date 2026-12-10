@@ -112,6 +112,36 @@ class PageHeadTest(unittest.TestCase):
             head,
         )
 
+    def test_uses_the_event_description_on_one_line(self):
+        head = app_pages.page_head(
+            {**EVENT, "description": "Talks and\nworkshops, all welcome."},
+            154,
+        )
+
+        self.assertIn(
+            '<meta name="description" content="Bitcoin Day Naples, '
+            "Jan 16, 2027, 9:00 AM - Jan 17, 2027, 6:00 AM. "
+            'Talks and workshops, all welcome.">',
+            head,
+        )
+
+    def test_reduces_markdown_links_to_their_labels(self):
+        self.assertEqual(
+            "Meet at Taste Bar & Restaurant in Bangtao",
+            app_pages.plain_description(
+                "Meet at [Taste Bar & Restaurant](https://example.com/taste) in Bangtao"
+            ),
+        )
+
+    def test_reduces_markdown_links_in_the_head(self):
+        head = app_pages.page_head(
+            {**EVENT, "description": "Meet at [Taste Bar](https://example.com/t) tonight"},
+            154,
+        )
+
+        self.assertIn("Meet at Taste Bar tonight", head)
+        self.assertNotIn("](https://example.com/t)", head)
+
 
 class RenderTest(unittest.TestCase):
     def test_replaces_the_title_and_inserts_the_tags(self):

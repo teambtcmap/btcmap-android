@@ -39,6 +39,8 @@ class AddEventScreenTest {
         osmIdInvalid = "Use node/<id>, way/<id> or relation/<id>",
         website = "Website (optional)",
         websitePlaceholder = "example.com",
+        description = "Description (optional)",
+        descriptionPlaceholder = "Weekly meetup, all welcome",
         startsAt = "Starts at",
         endsAt = "Ends (optional)",
         selectDateTime = "Select date and time",
@@ -202,6 +204,74 @@ class AddEventScreenTest {
         assertEquals("2026-09-25T19:00:00", draft.startsAt)
         assertNull(draft.endsAt)
         assertNull(draft.placeOsmId)
+        assertNull(draft.description)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun description_isTrimmedAndSubmitted() {
+        val drafts = mutableListOf<AddEventDraft>()
+        runComposeUiTest {
+            setContent {
+                AddEventScreen(
+                    lat = 1.5,
+                    lon = 2.5,
+                    styleUrl = "",
+                    styleJson = null,
+                    labels = labels,
+                    iconFont = null,
+                    palette = palette,
+                    submit = { drafts += it },
+                    onBack = {},
+                    map = { _, _ -> },
+                    dateTimePicker = { _, _, onConfirm, _ ->
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
+                            Text("confirm")
+                        }
+                    },
+                )
+            }
+            onNodeWithTag(ADD_EVENT_NAME_TAG).performTextInput("Meetup")
+            onNodeWithTag(ADD_EVENT_DESCRIPTION_TAG)
+                .performTextInput("  Weekly meetup, all welcome  ")
+            onNodeWithTag(ADD_EVENT_STARTS_TAG).performClick()
+            onNodeWithText("confirm").performClick()
+            onNodeWithTag(ADD_EVENT_SUBMIT_TAG).performScrollTo().performClick()
+        }
+        assertEquals("Weekly meetup, all welcome", drafts.single().description)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun initialDescription_prefillsTheFieldAndIsSubmittedBack() {
+        val drafts = mutableListOf<AddEventDraft>()
+        runComposeUiTest {
+            setContent {
+                AddEventScreen(
+                    lat = 1.5,
+                    lon = 2.5,
+                    styleUrl = "",
+                    styleJson = null,
+                    labels = labels,
+                    iconFont = null,
+                    palette = palette,
+                    initialName = "Meetup",
+                    initialDescription = "Weekly meetup, all welcome",
+                    submit = { drafts += it },
+                    onBack = {},
+                    map = { _, _ -> },
+                    dateTimePicker = { _, _, onConfirm, _ ->
+                        Button(onClick = { onConfirm(LocalDateTime(2026, 9, 25, 19, 0)) }) {
+                            Text("confirm")
+                        }
+                    },
+                )
+            }
+            onNodeWithTag(ADD_EVENT_STARTS_TAG).performClick()
+            onNodeWithText("confirm").performClick()
+            onNodeWithTag(ADD_EVENT_SUBMIT_TAG).performScrollTo().performClick()
+        }
+        assertEquals("Weekly meetup, all welcome", drafts.single().description)
     }
 
     @OptIn(ExperimentalTestApi::class)

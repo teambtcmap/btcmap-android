@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withContext
 import org.btcmap.api.deleteEvent
@@ -40,6 +41,7 @@ import org.btcmap.api.toEvent
 import org.btcmap.api.verifyArea
 import org.btcmap.db.table.area.Area
 import org.btcmap.db.table.event.Event
+import org.btcmap.event.withoutEventWebsitePlaceholder
 import org.btcmap.dbstats.BundleStats
 import org.btcmap.i18n.getLocalizedName
 import org.btcmap.map.toEventGeoJson
@@ -195,9 +197,10 @@ fun AppRoot(
                             lat = event.lat,
                             lon = event.lon,
                             name = event.name,
-                            website = event.website?.toString().orEmpty(),
+                            website = event.website.withoutEventWebsitePlaceholder()?.toString().orEmpty(),
                             startsAt = event.startsAt,
                             endsAt = event.endsAt,
+                            description = event.description.orEmpty(),
                         )
                     }
                 },
@@ -265,6 +268,7 @@ fun AppRoot(
                 route = route,
                 mapStyle = mapStyle,
                 onBack = back,
+                onEdit = { nav.push(AppRoute.EditEvent(route.event, fromDetails = true)) },
             )
 
             is AppRoute.AddPlace -> AddPlaceScreen(
@@ -339,6 +343,7 @@ fun AppRoot(
                         startsAt = draft.startsAt,
                         endsAt = draft.endsAt,
                         placeOsmId = draft.placeOsmId,
+                        description = draft.description,
                     )
                 },
                 onBack = back,
@@ -346,6 +351,7 @@ fun AppRoot(
                 initialWebsite = route.website,
                 initialStartsAt = route.startsAt,
                 initialEndsAt = route.endsAt,
+                initialDescription = route.description,
             )
 
             is AppRoute.EditEvent -> AddEventScreen(
@@ -367,13 +373,24 @@ fun AppRoot(
                         startsAt = draft.startsAt.toDeviceApiTimestamp(),
                         endsAt = draft.endsAt?.toDeviceApiTimestamp(),
                         placeOsmId = draft.placeOsmId,
+                        description = draft.description,
                     )
                 },
-                onBack = back,
+                onBack = {
+                    if (route.fromDetails) {
+                        // The form says "Back to the map": drop it and the event
+                        // screen under it, whose copy of the event is stale now.
+                        nav.pop()
+                        nav.pop()
+                    } else {
+                        back()
+                    }
+                },
                 initialName = route.event.name,
                 initialWebsite = route.event.website?.toString().orEmpty(),
                 initialStartsAt = route.event.startsAt.toDeviceLocalDateTime(),
                 initialEndsAt = route.event.endsAt?.toDeviceLocalDateTime(),
+                initialDescription = route.event.description.orEmpty(),
                 initialOsmId = route.event.placeOsmId.orEmpty(),
             )
 
@@ -512,6 +529,7 @@ fun AppRoot(
                             website = event.website,
                             startsAt = event.startsAtLocal.toLocalDateTimeOrNull(),
                             endsAt = event.endsAtLocal?.toLocalDateTimeOrNull(),
+                            description = event.description,
                         ),
                     )
                 },
@@ -554,11 +572,15 @@ fun AppRoot(
 }
 
 /**
- * The event route: the shared [EventScreen] under a bar with the event's name,
- * the directions action and a back affordance. The delete action is offered only
- * when the signed-in user may remove the event — an event manager, admin or root
- * through the `delete_event` RPC, or the submitter of a still-pending event
- * through the REST revoke — so anyone else sees no delete affordance at all.
+ * The event route: the shared [EventScreen] under a bar with the event's name and
+ * a back affordance. The directions and calendar actions live in the body,
+ * labelled, because they are the screen's primary actions.
+ *
+ * Editing is the server's privileged path (an event manager, admin or root), so
+ * the pencil is drawn only for a user who may use it. The delete action is
+ * offered more widely — the same privileged roles, or the submitter revoking
+ * their still-pending event. Both collapse into an overflow menu when the title
+ * needs the bar's width.
  */
 @Composable
 private fun EventDetailsRoute(
@@ -568,41 +590,72 @@ private fun EventDetailsRoute(
     route: AppRoute.EventDetails,
     mapStyle: MapStyleSpec,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     // Whether the current user may delete this event, and whether they do so
     // with the privileged RPC (any event) or the submitter's own revoke (their
     // pending event only).
     val delete = rememberEventDeleteState(services.db, services.api, route.event.id)
+    val deleteHandle = rememberEventDeleteActionHandle(
+        labels = labels.eventScreen,
+        onDelete = if (delete.canDelete) {
+            {
+                if (delete.withRpc) {
+                    services.api.deleteEvent(route.event.id)
+                } else {
+                    services.api.revokeEvent(route.event.id)
+                }
+            }
+        } else {
+            null
+        },
+        onDeleted = onBack,
+    )
+    val editAction: (() -> Unit)? = if (rememberCanManageEvents(services.db)) onEdit else null
 
     ScreenPage(
         title = route.event.name,
         onBack = onBack,
         backContentDescription = labels.back,
         actions = {
-            IconButton(
-                onClick = { platform.openDirections(route.event.lat, route.event.lon) },
-            ) {
-                MaterialSymbol(
-                    glyph = "directions",
-                    contentDescription = labels.directions,
-                )
+            EventEditAction(labels = labels.eventScreen, onEdit = editAction)
+            if (deleteHandle.available) {
+                IconButton(
+                    onClick = deleteHandle::request,
+                    modifier = Modifier.testTag(EVENT_DELETE_TAG),
+                ) {
+                    MaterialSymbol(
+                        glyph = "delete",
+                        contentDescription = labels.eventScreen.delete,
+                    )
+                }
             }
-            EventDeleteAction(
-                labels = labels.eventScreen,
-                onDelete = if (delete.canDelete) {
-                    {
-                        if (delete.withRpc) {
-                            services.api.deleteEvent(route.event.id)
-                        } else {
-                            services.api.revokeEvent(route.event.id)
-                        }
-                    }
-                } else {
-                    null
-                },
-                onDeleted = onBack,
-            )
         },
+        overflowActions = if (editAction != null || deleteHandle.available) {
+            { dismiss ->
+                if (editAction != null) {
+                    EventEditMenuItem(
+                        labels = labels.eventScreen,
+                        onClick = {
+                            dismiss()
+                            editAction()
+                        },
+                    )
+                }
+                if (deleteHandle.available) {
+                    EventDeleteMenuItem(
+                        labels = labels.eventScreen,
+                        onClick = {
+                            dismiss()
+                            deleteHandle.request()
+                        },
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        overflowContentDescription = labels.moreActions,
     ) {
         EventScreen(
             event = route.event,
@@ -613,9 +666,9 @@ private fun EventDetailsRoute(
             iconFont = services.iconFont,
             usingOpenFreeMap = services.usingOpenFreeMap,
             labels = labels.eventScreen,
-            onOpenWebsite = route.event.website?.let { url ->
-                { platform.openUrl(url.toString()) }
-            },
+            onOpenUrl = { platform.openUrl(it) },
+            onDirections = { platform.openDirections(route.event.lat, route.event.lon) },
+            onAddToCalendar = { platform.addEventToCalendar(route.event) },
         )
     }
 }

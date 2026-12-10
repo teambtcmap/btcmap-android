@@ -26,6 +26,7 @@ class EventReviewScreenTest {
         website = "https://example.com/pending",
         startsAt = Instant.parse("2026-11-01T18:00:00Z"),
         endsAt = null,
+        description = "Weekly meetup, all welcome",
     )
     private val other = PendingEventUi(
         id = 2L,
@@ -168,5 +169,29 @@ class EventReviewScreenTest {
             onNodeWithTag(EVENT_REVIEW_WEBSITE_TAG_PREFIX + pending.id).performClick()
         }
         assertEquals(listOf("https://example.com/pending"), opened)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun description_isShownOnTheCard() {
+        runComposeUiTest {
+            setContent {
+                EventReviewScreen(
+                    labels = TEST_EVENT_REVIEW_LABELS,
+                    load = { listOf(pending) },
+                    approve = {},
+                    reject = {},
+                    onBack = {},
+                    title = "Review events",
+                    onOpenUrl = {},
+                )
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(EVENT_REVIEW_DESCRIPTION_TAG_PREFIX + pending.id)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            onNodeWithText("Weekly meetup, all welcome").assertIsDisplayed()
+        }
     }
 }

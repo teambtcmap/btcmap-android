@@ -15,6 +15,8 @@ import org.btcmap.settings.ActivityInterval
 data class AppLabels(
     /** A generic back affordance label, for [ScreenPage]. */
     val back: String,
+    /** The accessible name of [ScreenPage]'s overflow button. */
+    val moreActions: String,
     val eventReviewTitle: String,
     val eventReview: EventReviewLabels,
     val infraTitle: String,

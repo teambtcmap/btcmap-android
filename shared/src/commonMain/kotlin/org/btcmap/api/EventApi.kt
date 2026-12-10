@@ -26,6 +26,9 @@ data class GetEventsItem(
     val lon: Double,
     val name: String,
     val website: Url?,
+    /** The API's free-form description, omitted from the payload when there is
+     * none. */
+    val description: String?,
     val startsAt: Instant,
     val endsAt: Instant?,
     /** The linked OpenStreetMap place in `<type>/<id>` form, when set. */
@@ -43,6 +46,7 @@ data class GetEventsDeltaItem(
     val lon: Double,
     val name: String,
     val website: Url?,
+    val description: String?,
     val startsAt: Instant,
     val endsAt: Instant?,
     val placeOsmId: String?,
@@ -74,6 +78,7 @@ data class EventWithStatus(
     val lon: Double,
     val name: String,
     val website: Url?,
+    val description: String?,
     val status: String,
     val startsAt: Instant,
     val endsAt: Instant?,
@@ -205,6 +210,9 @@ private fun String.throwIfRpcError() {
  * [placeOsmId] optionally links the event to an OpenStreetMap place in
  * `<type>/<id>` form (`node`, `way` or `relation` plus a positive id); a
  * malformed value is rejected by the server.
+ *
+ * [description] is the optional free-form text shown on the event screen; a null
+ * omits the field, which is also how the API stores an event without one.
  */
 suspend fun Api.submitEvent(
     lat: Double,
@@ -214,6 +222,7 @@ suspend fun Api.submitEvent(
     startsAt: String,
     endsAt: String?,
     placeOsmId: String? = null,
+    description: String? = null,
 ): SubmitEventResponse {
     val url = buildUrl("v4", "events")
 
@@ -226,6 +235,7 @@ suspend fun Api.submitEvent(
         put("starts_at", startsAt)
         endsAt?.let { put("ends_at", it) }
         placeOsmId?.let { put("place_osm_id", it) }
+        description?.let { put("description", it) }
         put("timezone", "auto")
     }
 
@@ -253,6 +263,10 @@ suspend fun Api.submitEvent(
  * [placeOsmId] sets the optional OpenStreetMap place link in `<type>/<id>` form;
  * a null clears it, so callers must seed it from the event's current value when
  * the field is untouched.
+ *
+ * [description] likewise sets the free-form description and a null clears it, so
+ * the caller must seed it from the event's current value too; a client that
+ * drops the field would erase a description it never showed.
  */
 suspend fun Api.editEvent(
     id: Long,
@@ -263,6 +277,7 @@ suspend fun Api.editEvent(
     startsAt: String,
     endsAt: String?,
     placeOsmId: String? = null,
+    description: String? = null,
 ) {
     val url = buildUrl("v4", "events", "$id")
 
@@ -276,6 +291,8 @@ suspend fun Api.editEvent(
         put("ends_at", endsAt?.let(::JsonPrimitive) ?: JsonNull)
         // An explicit null clears a previously set place link.
         put("place_osm_id", placeOsmId?.let(::JsonPrimitive) ?: JsonNull)
+        // An explicit null clears a previously set description.
+        put("description", description?.let(::JsonPrimitive) ?: JsonNull)
     }
 
     call(HttpMethod.Patch, url, body = req) { }
@@ -288,6 +305,7 @@ internal fun JsonObject.toGetEventsItem(): GetEventsItem {
         lon = double("lon"),
         name = string("name"),
         website = nonBlankStringOrNull("website")?.toUrlOrNull(),
+        description = nonBlankStringOrNull("description"),
         startsAt = string("starts_at").toApiInstant("starts_at"),
         endsAt = stringOrNull("ends_at")?.toApiInstant("ends_at"),
         placeOsmId = nonBlankStringOrNull("place_osm_id"),
@@ -302,6 +320,7 @@ private fun JsonObject.toEventWithStatus(): EventWithStatus {
         lon = item.lon,
         name = item.name,
         website = item.website,
+        description = item.description,
         status = string("status"),
         startsAt = item.startsAt,
         endsAt = item.endsAt,
@@ -331,6 +350,7 @@ internal fun JsonObject.toGetEventsDeltaItem(): GetEventsDeltaItem {
         lon = item.lon,
         name = item.name,
         website = item.website,
+        description = item.description,
         startsAt = item.startsAt,
         endsAt = item.endsAt,
         placeOsmId = item.placeOsmId,

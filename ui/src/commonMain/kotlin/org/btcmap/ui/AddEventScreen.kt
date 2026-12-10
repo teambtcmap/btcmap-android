@@ -80,6 +80,7 @@ import org.btcmap.util.rethrowIfCancellation
 const val ADD_EVENT_NAME_TAG = "add-event-name"
 const val ADD_EVENT_OSM_ID_TAG = "add-event-osm-id"
 const val ADD_EVENT_WEBSITE_TAG = "add-event-website"
+const val ADD_EVENT_DESCRIPTION_TAG = "add-event-description"
 const val ADD_EVENT_STARTS_TAG = "add-event-starts"
 const val ADD_EVENT_ENDS_TAG = "add-event-ends"
 const val ADD_EVENT_END_CLEAR_TAG = "add-event-end-clear"
@@ -138,7 +139,9 @@ fun NominatimSearch.toOsmPlaceSearch(): suspend (String) -> List<OsmPlace> = { q
  * resolves the zone from the coordinates. [website] is always a real address:
  * the API requires the field, so an empty one becomes [DEFAULT_EVENT_WEBSITE].
  * [placeOsmId] is the optional OpenStreetMap place link, already in
- * `<type>/<id>` form.
+ * `<type>/<id>` form. [description] is the optional free-form text; the form
+ * submits a blank field as null, which is what the API treats as "no
+ * description".
  */
 data class AddEventDraft(
     val lat: Double,
@@ -148,6 +151,7 @@ data class AddEventDraft(
     val startsAt: String,
     val endsAt: String?,
     val placeOsmId: String? = null,
+    val description: String? = null,
 )
 
 /** The add-event screen's strings, so it stays resource-free. */
@@ -165,6 +169,9 @@ data class AddEventLabels(
     /** The optional website field's label. */
     val website: String,
     val websitePlaceholder: String,
+    /** The optional free-form description field's label and placeholder. */
+    val description: String,
+    val descriptionPlaceholder: String,
     /** The required start date and time field's label. */
     val startsAt: String,
     /** The optional end date and time field's label. */
@@ -229,10 +236,10 @@ private val LOCAL_DATE_TIME_SAVER: Saver<LocalDateTime?, String> = Saver(
  * test can set the timestamps without the Material dialogs.
  *
  * The optional initial values pre-fill the form for a duplicate: [initialName],
- * [initialWebsite], [initialStartsAt] and [initialEndsAt] seed the fields, so the
- * user only has to adjust the date to repeat a regular event. The same form edits
- * an existing event, seeded from its stored values; [initialOsmId] carries its
- * current OpenStreetMap place link.
+ * [initialWebsite], [initialStartsAt], [initialEndsAt] and [initialDescription]
+ * seed the fields, so the user only has to adjust the date to repeat a regular
+ * event. The same form edits an existing event, seeded from its stored values;
+ * [initialOsmId] carries its current OpenStreetMap place link.
  *
  * [osmSearch] powers the optional OpenStreetMap ID field: typing a query finds
  * places, and picking one sets the reference and moves the pin to its
@@ -258,6 +265,8 @@ fun AddEventScreen(
     initialWebsite: String = "",
     initialStartsAt: LocalDateTime? = null,
     initialEndsAt: LocalDateTime? = null,
+    /** The event's current free-form description when editing or duplicating. */
+    initialDescription: String = "",
     /** The event's current OpenStreetMap place link when editing. */
     initialOsmId: String = "",
     /** Searches OpenStreetMap for the optional place link field. */
@@ -364,6 +373,7 @@ fun AddEventScreen(
                         initialWebsite = initialWebsite,
                         initialStartsAt = initialStartsAt,
                         initialEndsAt = initialEndsAt,
+                        initialDescription = initialDescription,
                         initialOsmId = initialOsmId,
                         osmSearch = osmSearch,
                         onOsmPlaceSelected = { place ->
@@ -375,7 +385,7 @@ fun AddEventScreen(
                                 sequence = moveSequence,
                             )
                         },
-                        onSubmit = { name, website, startsAt, endsAt, placeOsmId ->
+                        onSubmit = { name, website, startsAt, endsAt, placeOsmId, description ->
                             busy = true
                             val draft = AddEventDraft(
                                 lat = center.first,
@@ -385,6 +395,7 @@ fun AddEventScreen(
                                 startsAt = API_LOCAL_DATE_TIME.format(startsAt),
                                 endsAt = endsAt?.let(API_LOCAL_DATE_TIME::format),
                                 placeOsmId = placeOsmId,
+                                description = description,
                             )
                             scope.launch {
                                 try {
@@ -430,6 +441,7 @@ fun AddEventForm(
         startsAt: LocalDateTime,
         endsAt: LocalDateTime?,
         placeOsmId: String?,
+        description: String?,
     ) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -437,6 +449,8 @@ fun AddEventForm(
     initialWebsite: String = "",
     initialStartsAt: LocalDateTime? = null,
     initialEndsAt: LocalDateTime? = null,
+    /** The event's current free-form description when editing or duplicating. */
+    initialDescription: String = "",
     /** The event's current OpenStreetMap place link when editing. */
     initialOsmId: String = "",
     /** Searches OpenStreetMap for the optional place link field, or null to hide it. */
@@ -459,6 +473,7 @@ fun AddEventForm(
     var osmResults by remember { mutableStateOf(emptyList<OsmPlace>()) }
     var osmSearching by remember { mutableStateOf(false) }
     var website by rememberSaveable { mutableStateOf(initialWebsite) }
+    var description by rememberSaveable { mutableStateOf(initialDescription) }
     // The wall-clock times the user picked, saved across a configuration change.
     // They are not bound to a zone: the API places them in the event's zone.
     var startsAt by rememberSaveable(stateSaver = LOCAL_DATE_TIME_SAVER) {
@@ -674,13 +689,32 @@ fun AddEventForm(
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp)
+                .testTag(ADD_EVENT_WEBSITE_TAG),
+        )
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it },
+            label = { Text(labels.description) },
+            placeholder = { Text(labels.descriptionPlaceholder) },
+            enabled = !busy,
+            minLines = 3,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
                 imeAction = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 16.dp)
-                .testTag(ADD_EVENT_WEBSITE_TAG),
+                .testTag(ADD_EVENT_DESCRIPTION_TAG),
         )
         Button(
             onClick = {
@@ -700,6 +734,7 @@ fun AddEventForm(
                         requireNotNull(startsAt),
                         endsAt,
                         placeOsmId,
+                        description.trim().ifBlank { null },
                     )
                 } else {
                     scope.launch { firstInvalid.bringIntoView() }

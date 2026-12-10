@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +31,7 @@ class EventScreenTest {
         lat = 7.8,
         lon = 98.3,
         name = "Phuket Bitcoin Meetup",
-        website = "https://btcmap.org".toUrl(),
+        website = "https://example.com/meetup".toUrl(),
         startsAt = Instant.parse("2026-11-01T18:00:00Z"),
         endsAt = Instant.parse("2026-11-01T20:00:00Z"),
     )
@@ -58,7 +60,9 @@ class EventScreenTest {
                         iconFont = null,
                         usingOpenFreeMap = true,
                         labels = TEST_EVENT_SCREEN_LABELS,
-                        onOpenWebsite = {},
+                        onOpenUrl = {},
+                        onDirections = {},
+                        onAddToCalendar = {},
                         map = { modifier, _ -> Box(modifier) },
                     )
                 }
@@ -66,6 +70,10 @@ class EventScreenTest {
             onNodeWithTag(EVENT_MAP_TAG).assertIsDisplayed()
             onNodeWithTag(EVENT_DATE_TAG).assertIsDisplayed()
             onNodeWithTag(EVENT_WEBSITE_TAG).assertIsDisplayed()
+            onNodeWithTag(EVENT_DIRECTIONS_TAG).assertIsDisplayed()
+            onNodeWithTag(EVENT_CALENDAR_TAG).assertIsDisplayed()
+            // The standalone screen carries its own headline, beyond the bar's.
+            onNodeWithText("Phuket Bitcoin Meetup").assertIsDisplayed()
             onNodeWithContentDescription("Zoom in").assertIsDisplayed()
             onNodeWithContentDescription("Zoom out").assertIsDisplayed()
         }
@@ -73,7 +81,7 @@ class EventScreenTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun website_opensThroughTheCallback() {
+    fun addToCalendar_callsBack() {
         var opened = 0
         runComposeUiTest {
             setContent {
@@ -87,14 +95,192 @@ class EventScreenTest {
                         iconFont = null,
                         usingOpenFreeMap = true,
                         labels = TEST_EVENT_SCREEN_LABELS,
-                        onOpenWebsite = { opened++ },
+                        onAddToCalendar = { opened++ },
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_CALENDAR_TAG).performClick()
+        }
+        assertEquals(1, opened)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun directions_callsBack() {
+        var opened = 0
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event,
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onDirections = { opened++ },
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_DIRECTIONS_TAG).performClick()
+        }
+        assertEquals(1, opened)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun website_opensThroughTheCallback() {
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event,
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onOpenUrl = { opened += it },
                         map = { modifier, _ -> Box(modifier) },
                     )
                 }
             }
             onNodeWithTag(EVENT_WEBSITE_TAG).performClick()
         }
-        assertEquals(1, opened)
+        assertEquals(listOf("https://example.com/meetup"), opened)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun description_isShownBelowTheLink() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event.copy(description = "Weekly meetup, all welcome"),
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_DESCRIPTION_TAG).assertIsDisplayed()
+            onNodeWithText("Weekly meetup, all welcome").assertIsDisplayed()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun description_markdownLinkIsShownAsItsLabel() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event.copy(
+                            description = "Meet at [Taste Bar](https://example.com/taste) tonight",
+                        ),
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onOpenUrl = {},
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithText("Meet at Taste Bar tonight").assertIsDisplayed()
+            onAllNodesWithText("](https://example.com/taste)", substring = true)
+                .assertCountEquals(0)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun withoutACallback_theDescriptionLinkIsPlainText() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event.copy(
+                            description = "Meet at [Taste Bar](https://example.com/taste)",
+                        ),
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onOpenUrl = null,
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            // The syntax is still removed; only the tap target is missing.
+            onNodeWithText("Meet at Taste Bar").assertIsDisplayed()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun placeholderWebsite_isHidden() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event.copy(website = "https://btcmap.org".toUrl()),
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        onOpenUrl = {},
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_WEBSITE_TAG).assertDoesNotExist()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun withoutDescription_theRowIsHidden() {
+        runComposeUiTest {
+            setContent {
+                AppTheme {
+                    EventScreen(
+                        event = event,
+                        geoJson = "",
+                        styleUrl = "",
+                        styleJson = null,
+                        palette = palette,
+                        iconFont = null,
+                        usingOpenFreeMap = true,
+                        labels = TEST_EVENT_SCREEN_LABELS,
+                        map = { modifier, _ -> Box(modifier) },
+                    )
+                }
+            }
+            onNodeWithTag(EVENT_DESCRIPTION_TAG).assertDoesNotExist()
+        }
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -138,13 +324,13 @@ class EventScreenTest {
                         iconFont = null,
                         usingOpenFreeMap = true,
                         labels = TEST_EVENT_SCREEN_LABELS,
-                        onOpenWebsite = null,
+                        onOpenUrl = null,
                         map = { modifier, _ -> Box(modifier) },
                     )
                 }
             }
             onNodeWithTag(EVENT_WEBSITE_TAG).assertIsDisplayed()
-            onNodeWithText("https://btcmap.org").assertIsDisplayed()
+            onNodeWithText("https://example.com/meetup").assertIsDisplayed()
         }
     }
 }

@@ -62,6 +62,9 @@ const val EVENT_REVIEW_REJECT_TAG_PREFIX = "event-review-reject-"
 /** Test tag prefix for a card's website link, keyed by the event id. */
 const val EVENT_REVIEW_WEBSITE_TAG_PREFIX = "event-review-website-"
 
+/** Test tag prefix for a card's description, keyed by the event id. */
+const val EVENT_REVIEW_DESCRIPTION_TAG_PREFIX = "event-review-description-"
+
 /** The height of the map banner at the top of each review card. */
 private val REVIEW_CARD_MAP_HEIGHT = 140.dp
 
@@ -74,6 +77,8 @@ data class PendingEventUi(
     val website: String,
     val startsAt: Instant,
     val endsAt: Instant?,
+    /** The submitter's free-form description, empty when there is none. */
+    val description: String = "",
 )
 
 /** The event review screen's strings, so it stays resource-free. */
@@ -260,6 +265,18 @@ private fun PendingEventCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                // The description is what the submitter wrote for visitors, so a
+                // reviewer sees it before approving the event. Its markdown
+                // links open through the same handler as the website link.
+                if (event.description.isNotBlank()) {
+                    Text(
+                        text = descriptionWithLinks(event.description, onOpenUrl),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .testTag(EVENT_REVIEW_DESCRIPTION_TAG_PREFIX + event.id),
+                    )
+                }
                 if (event.website.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

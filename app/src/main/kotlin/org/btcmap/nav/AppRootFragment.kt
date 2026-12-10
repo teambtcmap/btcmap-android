@@ -46,12 +46,14 @@ private const val ARG_EVENT_WEBSITE = "app_event_website"
 private const val ARG_EVENT_STARTS_AT = "app_event_starts_at"
 private const val ARG_EVENT_ENDS_AT = "app_event_ends_at"
 private const val ARG_EVENT_PLACE_OSM_ID = "app_event_place_osm_id"
+private const val ARG_EVENT_DESCRIPTION = "app_event_description"
 private const val ARG_LAT = "app_lat"
 private const val ARG_LON = "app_lon"
 private const val ARG_NAME = "app_name"
 private const val ARG_CATEGORY = "app_category"
 private const val ARG_NOTE_TEXT = "app_note_text"
 private const val ARG_WEBSITE = "app_website"
+private const val ARG_DESCRIPTION = "app_description"
 private const val ARG_STARTS_AT = "app_starts_at"
 private const val ARG_ENDS_AT = "app_ends_at"
 private const val ARG_REPORT_TYPE = "app_report_type"
@@ -216,6 +218,7 @@ private fun AppRoute.toArgs(): Bundle = Bundle().apply {
             putString(ARG_EVENT_STARTS_AT, event.startsAt.toString())
             putString(ARG_EVENT_ENDS_AT, event.endsAt?.toString())
             putString(ARG_EVENT_PLACE_OSM_ID, event.placeOsmId)
+            putString(ARG_EVENT_DESCRIPTION, event.description)
         }
 
         is AppRoute.EditEvent -> {
@@ -227,6 +230,7 @@ private fun AppRoute.toArgs(): Bundle = Bundle().apply {
             putString(ARG_EVENT_STARTS_AT, event.startsAt.toString())
             putString(ARG_EVENT_ENDS_AT, event.endsAt?.toString())
             putString(ARG_EVENT_PLACE_OSM_ID, event.placeOsmId)
+            putString(ARG_EVENT_DESCRIPTION, event.description)
         }
 
         is AppRoute.AddPlace -> {
@@ -249,6 +253,7 @@ private fun AppRoute.toArgs(): Bundle = Bundle().apply {
             putString(ARG_WEBSITE, website)
             putString(ARG_STARTS_AT, startsAt?.toString())
             putString(ARG_ENDS_AT, endsAt?.toString())
+            putString(ARG_DESCRIPTION, description)
         }
 
         is AppRoute.Report -> {
@@ -297,6 +302,7 @@ private fun routeFromArgs(args: Bundle?): AppRoute = when (args?.getString(ARG_K
             startsAt = Instant.parse(requireNotNull(args.getString(ARG_EVENT_STARTS_AT))),
             endsAt = args.getString(ARG_EVENT_ENDS_AT)?.let { Instant.parse(it) },
             placeOsmId = args.getString(ARG_EVENT_PLACE_OSM_ID),
+            description = args.getString(ARG_EVENT_DESCRIPTION),
         ),
     )
 
@@ -310,6 +316,7 @@ private fun routeFromArgs(args: Bundle?): AppRoute = when (args?.getString(ARG_K
             startsAt = Instant.parse(requireNotNull(args.getString(ARG_EVENT_STARTS_AT))),
             endsAt = args.getString(ARG_EVENT_ENDS_AT)?.let { Instant.parse(it) },
             placeOsmId = args.getString(ARG_EVENT_PLACE_OSM_ID),
+            description = args.getString(ARG_EVENT_DESCRIPTION),
         ),
     )
 
@@ -333,6 +340,7 @@ private fun routeFromArgs(args: Bundle?): AppRoute = when (args?.getString(ARG_K
         website = args.getString(ARG_WEBSITE).orEmpty(),
         startsAt = args.getString(ARG_STARTS_AT)?.let { LocalDateTime.parse(it) },
         endsAt = args.getString(ARG_ENDS_AT)?.let { LocalDateTime.parse(it) },
+        description = args.getString(ARG_DESCRIPTION).orEmpty(),
     )
 
     "report" -> AppRoute.Report(

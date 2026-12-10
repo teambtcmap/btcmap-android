@@ -39,9 +39,14 @@ fun handlePlaceAction(place: Place, action: PlaceAction) {
 
 internal fun openUrl(url: String) {
     println("desktop: opening $url")
+    // Only a browser link needs the browser raised afterwards; a `mailto:` or a
+    // `lightning:` URI goes to its own handler, which takes the focus itself.
+    val opensInBrowser = url.startsWith("https://", ignoreCase = true) ||
+        url.startsWith("http://", ignoreCase = true)
     try {
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
             Desktop.getDesktop().browse(URI(url))
+            if (opensInBrowser) raiseBrowserWindow()
             return
         }
     } catch (t: Throwable) {
@@ -50,6 +55,7 @@ internal fun openUrl(url: String) {
     }
     try {
         ProcessBuilder("xdg-open", url).start()
+        if (opensInBrowser) raiseBrowserWindow()
     } catch (t: Throwable) {
         println("desktop: could not open $url: ${t.message}")
     }

@@ -8,7 +8,10 @@ import org.btcmap.api.ActivityFeedItem
 import org.btcmap.api.Api
 import org.btcmap.api.getPlaceOsmId
 import org.btcmap.db.Database
+import org.btcmap.db.table.event.Event
 import org.btcmap.dbstats.BundleStats
+import org.btcmap.event.calendarFileName
+import org.btcmap.event.toIcs
 import org.btcmap.i18n.Strings
 import org.btcmap.place.toOsmUrl
 import org.btcmap.ui.AppPlatform
@@ -39,6 +42,26 @@ private external fun jsShare(text: String)
 
 @JsFun("(message) => { console.error(message); }")
 private external fun jsConsoleError(message: String)
+
+/**
+ * Saves [content] as [name]. A browser cannot hand a file to another app
+ * directly, so the `.ics` lands in the downloads folder and the user opens it,
+ * which registers the event with their calendar.
+ */
+@JsFun(
+    """(name, content) => {
+        const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }""",
+)
+private external fun jsDownloadCalendar(name: String, content: String)
 
 @JsFun("() => /Android/i.test(navigator.userAgent)")
 private external fun jsIsAndroid(): Boolean
@@ -90,6 +113,10 @@ class WebAppPlatform(
             jsIsIos() -> jsNavigate("https://maps.apple.com/?daddr=$coordinates")
             else -> jsOpen("https://www.openstreetmap.org/directions?to=$coordinates")
         }
+    }
+
+    override fun addEventToCalendar(event: Event) {
+        jsDownloadCalendar(event.calendarFileName(), event.toIcs())
     }
 
     /** Selecting photos needs a file-input bridge to Kotlin; not wired yet. */

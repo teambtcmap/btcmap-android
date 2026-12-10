@@ -25,6 +25,7 @@ fun appLabels(
     formatFeedDate: (String) -> String,
 ): AppLabels = AppLabels(
     back = strings["navigate_up"],
+    moreActions = strings["more_actions"],
     eventReviewTitle = strings["event_review_title"],
     eventReview = EventReviewLabels(
         back = strings["navigate_up"],
@@ -76,6 +77,8 @@ fun appLabels(
         zoomOut = strings["zoom_out"],
         directions = strings["directions"],
         edit = strings["edit_event"],
+        openFullScreen = strings["event_open_full_screen"],
+        addToCalendar = strings["event_add_to_calendar"],
         delete = strings["delete"],
         deleteConfirmTitle = strings["event_delete_confirm_title"],
         deleteConfirmMessage = strings["event_delete_confirm_message"],
@@ -476,6 +479,8 @@ private fun addEventLabels(strings: Strings): AddEventLabels =
         osmIdInvalid = strings["event_osm_id_invalid"],
         website = strings["event_website"],
         websitePlaceholder = strings["website_placeholder"],
+        description = strings["event_description"],
+        descriptionPlaceholder = strings["event_description_placeholder"],
         startsAt = strings["event_starts_at"],
         endsAt = strings["event_ends_at"],
         selectDateTime = strings["event_select_date_time"],

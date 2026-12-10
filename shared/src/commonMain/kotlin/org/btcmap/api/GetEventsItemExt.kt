@@ -16,4 +16,5 @@ fun GetEventsItem.toEvent(): Event = eventOf(
     startsAt = startsAt,
     endsAt = endsAt,
     placeOsmId = placeOsmId,
+    description = description,
 )
