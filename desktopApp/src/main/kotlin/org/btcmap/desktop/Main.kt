@@ -596,17 +596,20 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                     // already running, and the job lives on its own scope. The
                     // sync's events bump reloadKey so the map re-queries, and a
                     // profile change bumps userVersion so the buttons re-derive.
-                    LaunchedEffect(route) {
-                        if (route == Route.Map) {
-                            syncManager.start()
-                            syncManager.events.collect { event ->
-                                reloadKey++
-                                if (event == SyncEvent.UserChanged) userVersion++
-                                if (event == SyncEvent.EventsChanged || event == SyncEvent.UserChanged) {
-                                    pendingEventRefresh++
-                                }
+                    // Observed for the whole session, not just the map: a screen
+                    // opened while a sync is running still needs to hear that the
+                    // rows it is showing have changed.
+                    LaunchedEffect(Unit) {
+                        syncManager.events.collect { event ->
+                            reloadKey++
+                            if (event == SyncEvent.UserChanged) userVersion++
+                            if (event == SyncEvent.EventsChanged || event == SyncEvent.UserChanged) {
+                                pendingEventRefresh++
                             }
                         }
+                    }
+                    LaunchedEffect(route) {
+                        if (route == Route.Map) syncManager.start()
                     }
 
                     // Bumped by the infrastructure dashboard's toolbar refresh.
@@ -1638,6 +1641,18 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                             if (event == null) {
                                 LaunchedEffect(Unit) { nav.pop() }
                             } else {
+                                // The route holds the copy the map selected. A
+                                // sync that lands while the screen is open can
+                                // fill a field it did not have yet, so follow the
+                                // stored row.
+                                LaunchedEffect(event.id) {
+                                    syncManager.events.collect { syncEvent ->
+                                        if (syncEvent != SyncEvent.EventsChanged) return@collect
+                                        withContext(ioDispatcher) { db.event.selectById(event.id) }
+                                            ?.let { selectedEvent = it }
+                                    }
+                                }
+
                                 val delete = rememberEventDeleteState(db, api, event.id)
                                 val deleteHandle = rememberEventDeleteActionHandle(
                                     labels = EVENT_SCREEN_LABELS,

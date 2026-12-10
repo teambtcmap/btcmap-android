@@ -50,6 +50,7 @@ import org.btcmap.platform.ioDispatcher
 import org.btcmap.settings.authorized
 import org.btcmap.settings.isDark
 import org.btcmap.settings.mapStyle
+import org.btcmap.sync.SyncEvent
 import org.btcmap.sync.SyncState
 import org.btcmap.ui.map.AreaPreviewMap
 import org.btcmap.ui.map.EventMiniMap
@@ -268,7 +269,7 @@ fun AppRoot(
                 route = route,
                 mapStyle = mapStyle,
                 onBack = back,
-                onEdit = { nav.push(AppRoute.EditEvent(route.event, fromDetails = true)) },
+                onEdit = { event -> nav.push(AppRoute.EditEvent(event, fromDetails = true)) },
             )
 
             is AppRoute.AddPlace -> AddPlaceScreen(
@@ -590,8 +591,21 @@ private fun EventDetailsRoute(
     route: AppRoute.EventDetails,
     mapStyle: MapStyleSpec,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (Event) -> Unit,
 ) {
+    // The copy the route opened with. A deep link resolves it before the sync
+    // that follows an update has run, so it can lag the stored row: a cache
+    // migrated in this launch has the new columns empty until the re-download
+    // lands. Follow the table instead, which is what the map draws from too.
+    var event by remember(route.event.id) { mutableStateOf(route.event) }
+    LaunchedEffect(route.event.id) {
+        services.syncController.events.collect { syncEvent ->
+            if (syncEvent != SyncEvent.EventsChanged) return@collect
+            withContext(ioDispatcher) { services.db.event.selectById(route.event.id) }
+                ?.let { event = it }
+        }
+    }
+
     // Whether the current user may delete this event, and whether they do so
     // with the privileged RPC (any event) or the submitter's own revoke (their
     // pending event only).
@@ -611,10 +625,14 @@ private fun EventDetailsRoute(
         },
         onDeleted = onBack,
     )
-    val editAction: (() -> Unit)? = if (rememberCanManageEvents(services.db)) onEdit else null
+    val editAction: (() -> Unit)? = if (rememberCanManageEvents(services.db)) {
+        { onEdit(event) }
+    } else {
+        null
+    }
 
     ScreenPage(
-        title = route.event.name,
+        title = event.name,
         onBack = onBack,
         backContentDescription = labels.back,
         actions = {
@@ -658,8 +676,8 @@ private fun EventDetailsRoute(
         overflowContentDescription = labels.moreActions,
     ) {
         EventScreen(
-            event = route.event,
-            geoJson = listOf(route.event).toEventGeoJson(),
+            event = event,
+            geoJson = listOf(event).toEventGeoJson(),
             styleUrl = mapStyle.url,
             styleJson = mapStyle.json,
             palette = markerPalette(services.settings),
@@ -667,8 +685,8 @@ private fun EventDetailsRoute(
             usingOpenFreeMap = services.usingOpenFreeMap,
             labels = labels.eventScreen,
             onOpenUrl = { platform.openUrl(it) },
-            onDirections = { platform.openDirections(route.event.lat, route.event.lon) },
-            onAddToCalendar = { platform.addEventToCalendar(route.event) },
+            onDirections = { platform.openDirections(event.lat, event.lon) },
+            onAddToCalendar = { platform.addEventToCalendar(event) },
         )
     }
 }

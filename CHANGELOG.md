@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Keep the event screen in step with the cache: a deep link opened right after an update resolved the event from the migrated cache before the re-download that fills the new description column had run, and the screen kept that copy, so the description looked missing until the link was opened again; the details screen now follows the sync's `EventsChanged` and re-reads its row, on both the shared route and the desktop
+
 - Offer edit on the full-screen event screen, and let its actions collapse into an overflow menu: the pencil is drawn for an event manager, admin or root — the privileged role the API's `PATCH` requires — beside delete, which keeps its submitter-revoke rule; `ScreenPage` watches the title's own layout and replaces the actions with a single overflow button when the text had to be ellipsized, so a long event name is not squeezed by two icons on a phone; the delete confirmation was split from its trigger so the bar icon and the menu item share one dialog, and `EditEvent` remembers whether it was opened from the event screen, whose "back to the map" then drops the now-stale screen underneath rather than showing the pre-edit copy
 
 - Hide the website row for an event whose site is the submission placeholder: the add-event form sends `https://btcmap.org` because the endpoint requires the field, so an event without a real page showed a link to BTC Map itself on its screen, in the moderator queue, and in the calendar hand-off (the `.ics` `URL` and the Android insert intent's description); `Event.displayWebsite` treats the bare site — with an optional trailing slash or casing — as absent, while deeper `btcmap.org` links are left alone
