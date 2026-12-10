@@ -79,15 +79,13 @@ private val localProperties = Properties().apply {
 private val conveyorSigningKey = localProperties.getProperty("conveyor.signing.key")
     ?.let { rootProject.file(it) }
 
-// The Android assets the desktop app reuses: the app icon, the icon font, the
-// map styles and the bundled data snapshots. They are copied in as resources so
-// the packaged app carries them instead of reading them from the sources.
+// The Android assets the desktop app reuses: the icon font, the map styles and
+// the bundled data snapshots. They are copied in as resources so the packaged
+// app carries them instead of reading them from the sources. The icon is not
+// one of them: the desktop mark is src/main/resources/btc-map.png, drawn from
+// graphics/app-icon.svg so its pin fills the tile vertically, while the Play
+// Store icon in fastlane/ keeps its own padding (Google crops that one).
 val bundleAndroidAssets by tasks.registering(Copy::class) {
-    // The same icon the AppImage's desktop entry uses, so the window and the
-    // task bar agree. `Window`'s icon loads it from the classpath.
-    from(rootProject.file("fastlane/metadata/android/en-US/images/icon.png")) {
-        rename { "btc-map.png" }
-    }
     // The icon font: the subset the web build already carries (see
     // bundle_web_font.py), not the 11 MB variable font in the Android assets.
     // The app draws ligatures at the default axes, so the subset keeps every
@@ -255,6 +253,12 @@ compose.desktop {
             // come from Conveyor instead (see conveyor.conf).
             targetFormats(TargetFormat.Deb)
             packageName = "BTC Map"
+            linux {
+                // Without this the .deb launcher falls back to the default
+                // image. jpackage cannot read SVG, so point it at the bitmap
+                // rasterized from graphics/app-icon.svg (see the note there).
+                iconFile.set(project.file("src/main/resources/btc-map.png"))
+            }
         }
     }
 }
