@@ -280,6 +280,8 @@ internal val EN: Map<String, String> = mapOf(
         "my_events" to "My events",
         "my_events_empty" to "You haven't submitted any events yet.",
         "my_events_failed" to "Couldn't load your events",
+        "my_events_past" to "Past",
+        "my_events_upcoming" to "Upcoming",
         "my_notes" to "My notes",
         "my_notes_action_failed" to "Couldn't update the note",
         "my_notes_empty" to "You haven't added any notes yet.",

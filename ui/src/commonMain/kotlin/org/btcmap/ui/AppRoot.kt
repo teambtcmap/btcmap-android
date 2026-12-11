@@ -353,6 +353,7 @@ fun AppRoot(
                 initialStartsAt = route.startsAt,
                 initialEndsAt = route.endsAt,
                 initialDescription = route.description,
+                initialOsmId = route.placeOsmId,
             )
 
             is AppRoute.EditEvent -> AddEventScreen(
@@ -531,8 +532,14 @@ fun AppRoot(
                             startsAt = event.startsAtLocal.toLocalDateTimeOrNull(),
                             endsAt = event.endsAtLocal?.toLocalDateTimeOrNull(),
                             description = event.description,
+                            placeOsmId = event.placeOsmId.orEmpty(),
                         ),
                     )
+                },
+                onEditEvent = { event ->
+                    // The edit form takes a cached Event; the list's own copy
+                    // carries everything the form seeds itself with.
+                    nav.push(AppRoute.EditEvent(event.toEvent()))
                 },
                 onOpenNoteOnMap = { note ->
                     // Focusing a note supersedes any place selection, so the
@@ -703,6 +710,7 @@ private fun UserProfileRoute(
     labels: AppLabels,
     onBack: () -> Unit,
     onDuplicateEvent: (MyEventUi) -> Unit,
+    onEditEvent: (MyEventUi) -> Unit,
     onOpenNoteOnMap: (MyNoteUi) -> Unit,
 ) {
     var showUploadedImages by remember { mutableStateOf(false) }
@@ -757,6 +765,7 @@ private fun UserProfileRoute(
             showSavedAreas = showSavedAreas,
             onShowSavedAreasChange = { showSavedAreas = it },
             onDuplicateEvent = onDuplicateEvent,
+            onEditEvent = onEditEvent,
             onOpenNoteOnMap = onOpenNoteOnMap,
             onLoggedOut = onBack,
         )

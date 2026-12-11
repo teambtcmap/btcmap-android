@@ -31,7 +31,8 @@ sealed interface AppRoute {
 
     /**
      * Editing an existing event (see `AddEventScreen`), reached from the map's
-     * event sheet or the event screen by an event manager, admin or root.
+     * event sheet, the event screen, or a card in the profile's my-events list
+     * by an event manager, admin or root.
      *
      * [fromDetails] is whether the form was opened from the event's own screen:
      * its "back to the map" then drops that screen too, since its copy of the
@@ -67,7 +68,8 @@ sealed interface AppRoute {
 
     /**
      * Adding an event at a map position (see `AddEventScreen`). The optional
-     * pre-fill repeats a submitted event from the profile.
+     * pre-fill repeats a submitted event from the profile, including its
+     * OpenStreetMap place link.
      */
     data class AddEvent(
         val lat: Double,
@@ -77,6 +79,7 @@ sealed interface AppRoute {
         val startsAt: LocalDateTime? = null,
         val endsAt: LocalDateTime? = null,
         val description: String = "",
+        val placeOsmId: String = "",
     ) : AppRoute
 
     /** Reporting the state of a place (see `ReportPlaceScreen`). */

@@ -387,9 +387,16 @@ fun appLabels(
         statusPending = strings["event_status_pending"],
         statusLive = strings["event_status_live"],
         statusRejected = strings["event_status_rejected"],
-        revoke = strings["event_revoke"],
-        revokeFailed = strings["event_revoke_failed"],
         duplicate = strings["event_duplicate"],
+        edit = strings["edit_event"],
+        delete = strings["delete"],
+        deleteConfirmTitle = strings["event_delete_confirm_title"],
+        deleteConfirmMessage = strings["event_delete_confirm_message"],
+        deleteFailed = strings["event_delete_failed"],
+        cancel = strings["cancel"],
+        moreActions = strings["more_actions"],
+        upcoming = strings["my_events_upcoming"],
+        past = strings["my_events_past"],
         dateRange = { date, start, end ->
             strings.format("event_date_time_range", date, start, end)
         },

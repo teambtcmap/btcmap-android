@@ -236,10 +236,10 @@ private val LOCAL_DATE_TIME_SAVER: Saver<LocalDateTime?, String> = Saver(
  * test can set the timestamps without the Material dialogs.
  *
  * The optional initial values pre-fill the form for a duplicate: [initialName],
- * [initialWebsite], [initialStartsAt], [initialEndsAt] and [initialDescription]
- * seed the fields, so the user only has to adjust the date to repeat a regular
- * event. The same form edits an existing event, seeded from its stored values;
- * [initialOsmId] carries its current OpenStreetMap place link.
+ * [initialWebsite], [initialStartsAt], [initialEndsAt], [initialDescription] and
+ * [initialOsmId] seed the fields, so the user only has to adjust the date to
+ * repeat a regular event. The same form edits an existing event, seeded from its
+ * stored values.
  *
  * [osmSearch] powers the optional OpenStreetMap ID field: typing a query finds
  * places, and picking one sets the reference and moves the pin to its
@@ -267,7 +267,7 @@ fun AddEventScreen(
     initialEndsAt: LocalDateTime? = null,
     /** The event's current free-form description when editing or duplicating. */
     initialDescription: String = "",
-    /** The event's current OpenStreetMap place link when editing. */
+    /** The event's current OpenStreetMap place link when editing or duplicating. */
     initialOsmId: String = "",
     /** Searches OpenStreetMap for the optional place link field. */
     osmSearch: (suspend (query: String) -> List<OsmPlace>)? = null,
@@ -451,7 +451,7 @@ fun AddEventForm(
     initialEndsAt: LocalDateTime? = null,
     /** The event's current free-form description when editing or duplicating. */
     initialDescription: String = "",
-    /** The event's current OpenStreetMap place link when editing. */
+    /** The event's current OpenStreetMap place link when editing or duplicating. */
     initialOsmId: String = "",
     /** Searches OpenStreetMap for the optional place link field, or null to hide it. */
     osmSearch: (suspend (query: String) -> List<OsmPlace>)? = null,

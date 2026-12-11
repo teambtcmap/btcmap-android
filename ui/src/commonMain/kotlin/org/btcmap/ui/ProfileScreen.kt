@@ -29,7 +29,9 @@ import org.btcmap.platform.ioDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.btcmap.account.AccountSession
+import org.btcmap.account.canManageEvents
 import org.btcmap.api.Api
+import org.btcmap.api.deleteEvent
 import org.btcmap.api.deletePlaceImage
 import org.btcmap.api.getMyEvents
 import org.btcmap.api.getMyPlaceImages
@@ -47,10 +49,17 @@ import org.btcmap.saved.SavedItems
 import org.btcmap.saved.withLocalizedAreaNames
 import org.btcmap.saved.withLocalizedPlaceNames
 import org.btcmap.settings.Settings
+import org.btcmap.settings.mapBearing
+import org.btcmap.settings.mapCenterLat
+import org.btcmap.settings.mapCenterLon
+import org.btcmap.settings.mapTilt
+import org.btcmap.settings.mapZoom
 import org.btcmap.ui.map.EventMiniMap
 import org.btcmap.ui.map.EventsMapPoint
 import org.btcmap.ui.map.MyEventsMap
 import org.btcmap.ui.map.NoteMiniMap
+import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.spatialk.geojson.Position
 
 /** Test tags so a test can drive the profile forms. */
 const val PROFILE_USERNAME_FIELD_TAG = "profile-username-field"
@@ -117,6 +126,8 @@ fun ProfileScreen(
     onShowSavedAreasChange: (Boolean) -> Unit,
     /** Opens the add-event screen pre-filled from one of the user's events. */
     onDuplicateEvent: (MyEventUi) -> Unit = {},
+    /** Opens the edit form for one of the user's events. */
+    onEditEvent: (MyEventUi) -> Unit = {},
     /** Moves the app back to the map, centred on one of the user's notes. */
     onOpenNoteOnMap: (MyNoteUi) -> Unit = {},
     onLoggedOut: () -> Unit,
@@ -214,11 +225,23 @@ fun ProfileScreen(
                         startsAtLocal = event.startsAtLocal,
                         endsAtLocal = event.endsAtLocal,
                         description = event.description.orEmpty(),
+                        placeOsmId = event.placeOsmId,
                     )
                 }
             },
-            revoke = { event -> api.revokeEvent(event.id) },
+            // The API's self-service path revokes a pending submission; a live
+            // or rejected event needs the privileged delete, which the screen
+            // only offers to a manager (see canManageEvents).
+            delete = { event ->
+                if (event.status == MyEventStatus.Pending) {
+                    api.revokeEvent(event.id)
+                } else {
+                    api.deleteEvent(event.id)
+                }
+            },
             onDuplicate = onDuplicateEvent,
+            onEdit = onEditEvent,
+            canManageEvents = account?.canManageEvents() == true,
             map = { event, mapModifier ->
                 EventMiniMap(
                     lat = event.lat,
@@ -231,15 +254,26 @@ fun ProfileScreen(
             },
             // The wide layout's single map pane: the event banners in the rail
             // would each cost a map runtime, and one overview map shows the
-            // events' geography better than a stack of thumbnails.
-            overviewMap = { events, selectedId, onSelect, mapModifier ->
+            // events' geography better than a stack of thumbnails. Only the
+            // upcoming events get pins; with none upcoming the pane frames the
+            // past ones instead, and with no events it opens where the main map
+            // was left.
+            overviewMap = { events, fitEvents, selectedId, onSelect, onDeselect, mapModifier ->
                 MyEventsMap(
                     events = events.map { EventsMapPoint(it.id, it.lat, it.lon) },
+                    fitEvents = fitEvents.map { EventsMapPoint(it.id, it.lat, it.lon) },
                     selectedId = selectedId,
                     styleUrl = mapStyleUrl,
                     styleJson = mapStyleJson,
                     palette = markerPalette(settings),
+                    fallbackCamera = CameraPosition(
+                        center = Position(settings.mapCenterLon, settings.mapCenterLat),
+                        zoom = settings.mapZoom,
+                        bearing = settings.mapBearing,
+                        pitch = settings.mapTilt,
+                    ),
                     onSelect = onSelect,
+                    onDeselect = onDeselect,
                     modifier = mapModifier,
                 )
             },

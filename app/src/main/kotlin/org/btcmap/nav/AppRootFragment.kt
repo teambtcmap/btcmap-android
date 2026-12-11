@@ -254,6 +254,7 @@ private fun AppRoute.toArgs(): Bundle = Bundle().apply {
             putString(ARG_STARTS_AT, startsAt?.toString())
             putString(ARG_ENDS_AT, endsAt?.toString())
             putString(ARG_DESCRIPTION, description)
+            putString(ARG_EVENT_PLACE_OSM_ID, placeOsmId)
         }
 
         is AppRoute.Report -> {
@@ -341,6 +342,7 @@ private fun routeFromArgs(args: Bundle?): AppRoute = when (args?.getString(ARG_K
         startsAt = args.getString(ARG_STARTS_AT)?.let { LocalDateTime.parse(it) },
         endsAt = args.getString(ARG_ENDS_AT)?.let { LocalDateTime.parse(it) },
         description = args.getString(ARG_DESCRIPTION).orEmpty(),
+        placeOsmId = args.getString(ARG_EVENT_PLACE_OSM_ID).orEmpty(),
     )
 
     "report" -> AppRoute.Report(

@@ -211,6 +211,7 @@ import org.btcmap.ui.toManageUserUi
 import org.btcmap.ui.ProfileFormLabels
 import org.btcmap.ui.MyEventsLabels
 import org.btcmap.ui.ProfileScreen
+import org.btcmap.ui.toEvent
 import org.btcmap.ui.UploadedImagesLabels
 import org.btcmap.ui.ReportPlaceLabels
 import org.btcmap.ui.ReportPlaceScreen
@@ -1050,6 +1051,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                             initialStartsAt = addEvent?.startsAt?.toLocalDateTimeOrNull(),
                             initialEndsAt = addEvent?.endsAt?.toLocalDateTimeOrNull(),
                             initialDescription = addEvent?.description.orEmpty(),
+                            initialOsmId = addEvent?.placeOsmId.orEmpty(),
                             submit = { draft ->
                                 api.submitEvent(
                                     lat = draft.lat,
@@ -1587,8 +1589,14 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                                     startsAt = event.startsAtLocal,
                                                     endsAt = event.endsAtLocal,
                                                     description = event.description,
+                                                    placeOsmId = event.placeOsmId.orEmpty(),
                                                 )
                                                 nav.push(Route.AddEvent)
+                                            },
+                                            onEditEvent = { event ->
+                                                editEvent = event.toEvent()
+                                                editFromEventScreen = false
+                                                nav.push(Route.EditEvent)
                                             },
                                             onOpenNoteOnMap = { note ->
                                                 mapFocus = note.lat to note.lon
@@ -2100,6 +2108,7 @@ private data class AddEventPrefill(
     val startsAt: String? = null,
     val endsAt: String? = null,
     val description: String = "",
+    val placeOsmId: String = "",
 )
 
 /**

@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import org.btcmap.ui.LocalIconFont
 import org.maplibre.compose.camera.CameraMoveReason
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
+import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.expressions.dsl.Feature
 import org.maplibre.compose.expressions.dsl.all
 import org.maplibre.compose.expressions.dsl.const
@@ -77,17 +79,23 @@ private const val WORLD_TILE_SIZE = 512.0
 private val EVENTS_FIT_MARGIN = 40.dp
 
 /**
- * The wide my-events layout's map pane: every one of the user's events as the
- * app's own event pin on one interactive map, with the card-side selection
+ * The wide my-events layout's map pane: the user's upcoming events as the app's
+ * own event pins on one interactive map, with the card-side selection
  * highlighted and reported through [onSelect].
  *
- * The pane opens already fitted to the events rather than at a world view that
+ * The pane opens already fitted to [fitEvents] rather than at a world view that
  * animates to them: a world view has to load the whole planet's tiles first,
  * including the CJK glyph ranges the app does not bundle, so the map would show
  * a bare basemap and half-loaded tiles for seconds before settling. Fitting up
  * front also keeps the pins off the pane's edges, with a margin that accounts
- * for the pin bodies. The fit follows the pane through resizes until the user
- * pans, zooms or selects an event, and selection flies the camera to it.
+ * for the pin bodies. [events] are the pins to plot — the upcoming events, or
+ * only the event the user picked — and [fitEvents] defaults to them; a host can
+ * pass past events there to frame the pane when nothing is upcoming without
+ * plotting their pins. With nothing to frame, the pane opens at
+ * [fallbackCamera], the main map's last viewport. Selection flies the camera to
+ * the chosen pin, and a click on the map itself reports [onDeselect] and lets
+ * the host restore the opening view. The fit follows the pane through resizes
+ * until the user pans, zooms or selects an event.
  *
  * MapLibre's logo and the expanding attribution pill are dropped, like the
  * app's other in-app maps, so the pane reads as part of the screen. The host
@@ -103,6 +111,15 @@ fun MyEventsMap(
     palette: MarkerPalette,
     onSelect: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Runs when the map itself is clicked, so the host can drop the selection. */
+    onDeselect: () -> Unit = {},
+    /** The points the camera frames; defaults to the plotted [events]. */
+    fitEvents: List<EventsMapPoint> = events,
+    /** Where the pane opens when there is nothing to fit. */
+    fallbackCamera: CameraPosition = CameraPosition(
+        center = Position(0.0, 0.0),
+        zoom = SELECTED_EVENT_ZOOM,
+    ),
 ) {
     val geoJson = remember(events) { eventsGeoJson(events) }
 
@@ -122,13 +139,8 @@ fun MyEventsMap(
         // The pane's own size, known at composition, so the first camera is
         // already the fitted one and the map requests only the tiles it will
         // draw instead of the world's.
-        val initialCamera = remember(events, maxWidth, maxHeight) {
-            eventsCamera(events, maxWidth, maxHeight)
-                ?: CameraPosition(
-                    center = events.firstOrNull()?.let { Position(it.lon, it.lat) }
-                        ?: Position(0.0, 0.0),
-                    zoom = SELECTED_EVENT_ZOOM,
-                )
+        val initialCamera = remember(events, fitEvents, maxWidth, maxHeight, fallbackCamera) {
+            eventsPaneCamera(fitEvents, maxWidth, maxHeight, fallbackCamera)
         }
 
         val state = rememberMapState(
@@ -176,6 +188,25 @@ fun MyEventsMap(
         // every zoom it passes. Refitting stops once the user takes the camera
         // over, so resizing a window no longer undoes a pan or zoom.
         var cameraTakenOver by remember { mutableStateOf(false) }
+        // Whether the current camera is looking at a selected event, so dropping
+        // the selection can tell that the opening fit has to be restored.
+        var hadSelection by remember { mutableStateOf(false) }
+
+        // A click that no pin consumed is a click on the map itself: it drops
+        // the selection, and the effect below puts the opening view back.
+        val currentOnDeselect by rememberUpdatedState(onDeselect)
+        val interactions = remember {
+            MapInteractions {
+                callbacks {
+                    click {
+                        onUnhandled {
+                            currentOnDeselect()
+                            ClickResult.Consume
+                        }
+                    }
+                }
+            }
+        }
 
         LaunchedEffect(state) {
             state.events.collect { event ->
@@ -187,36 +218,48 @@ fun MyEventsMap(
             }
         }
 
-        LaunchedEffect(state, geoJson, cameraTakenOver) {
+        LaunchedEffect(state, geoJson, fitEvents, cameraTakenOver) {
             if (cameraTakenOver) return@LaunchedEffect
             snapshotFlow { state.viewport?.size }
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { size ->
-                    eventsCamera(events, size.width, size.height)
+                    eventsCamera(fitEvents, size.width, size.height)
                         ?.let(state::setCameraPosition)
                 }
         }
 
-        // Fly to the selected event. The zoom never goes below the focus zoom,
-        // so selecting from a fitted view lands close, but selecting a pin the
-        // user has already zoomed past leaves the camera where it is.
-        // Selecting is itself taking the camera over, so later resizes leave it
-        // alone.
-        LaunchedEffect(state, selectedId) {
-            val selected = events.firstOrNull { it.id == selectedId } ?: return@LaunchedEffect
-            cameraTakenOver = true
-            state.animateCamera(
-                CameraUpdate(
-                    center = Position(selected.lon, selected.lat),
-                    zoom = state.cameraPosition.zoom.coerceAtLeast(SELECTED_EVENT_ZOOM),
-                ),
-            )
+        // Fly to the selected event, which is the only one the host plots while
+        // a selection is up. The zoom never goes below the focus zoom, so
+        // selecting from a fitted view lands close, but selecting a pin the user
+        // has already zoomed past leaves the camera where it is. Selecting is
+        // itself taking the camera over, so later resizes leave it alone.
+        //
+        // Dropping the selection hands the camera back to the fit effect, which
+        // restores the view the pane opened with — the same state as opening the
+        // screen anew, without animating through every zoom level between.
+        LaunchedEffect(state, selectedId, events) {
+            if (selectedId != null) {
+                val selected = events.firstOrNull { it.id == selectedId }
+                    ?: return@LaunchedEffect
+                hadSelection = true
+                cameraTakenOver = true
+                state.animateCamera(
+                    CameraUpdate(
+                        center = Position(selected.lon, selected.lat),
+                        zoom = state.cameraPosition.zoom.coerceAtLeast(SELECTED_EVENT_ZOOM),
+                    ),
+                )
+            } else if (hadSelection) {
+                hadSelection = false
+                cameraTakenOver = false
+            }
         }
 
         MaplibreMap(
             modifier = Modifier.fillMaxSize(),
             state = state,
+            interactions = interactions,
             uiOptions = platformMapUiOptions(),
             // The logo and the attribution pill would sit over the pane's pins;
             // the app draws its own attribution elsewhere.
@@ -309,6 +352,22 @@ internal fun eventsCamera(
         zoom = zoom,
     )
 }
+
+/**
+ * The pane's opening camera: the fit of [fitEvents], or [fallback] when there is
+ * nothing to frame (no points, or a pane too small to fit them). The host passes
+ * the past events as [fitEvents] when none are upcoming, so the pane still shows
+ * their part of the world — without plotting their pins — and falls back to the
+ * main map's saved viewport only when the user has no events at all.
+ */
+internal fun eventsPaneCamera(
+    fitEvents: List<EventsMapPoint>,
+    width: Dp,
+    height: Dp,
+    fallback: CameraPosition,
+    margin: Dp = EVENTS_FIT_MARGIN,
+    pinSize: Dp = MARKER_PIN_HEIGHT_DP.dp,
+): CameraPosition = eventsCamera(fitEvents, width, height, margin, pinSize) ?: fallback
 
 /** A longitude as a fraction of the world's width, the way MapLibre's projection measures it. */
 private fun mercatorX(lon: Double): Double = (lon + 180.0) / 360.0

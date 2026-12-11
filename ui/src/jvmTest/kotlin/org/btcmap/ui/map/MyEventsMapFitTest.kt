@@ -14,6 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.spatialk.geojson.Position
 
 /**
  * The fitted camera the my-events pane opens with: the events' pins fit inside
@@ -149,6 +150,33 @@ class MyEventsMapFitTest {
             ),
         )
         assertNull(eventsCamera(emptyList(), 1200.dp, 800.dp))
+    }
+
+    @Test
+    fun nothingToFit_opensAtTheFallbackCamera() {
+        val fallback = CameraPosition(center = Position(-20.0, 10.0), zoom = 3.0)
+
+        // No events at all: the pane opens where the main map was left.
+        assertEquals(
+            fallback,
+            eventsPaneCamera(emptyList(), 1200.dp, 800.dp, fallback),
+        )
+    }
+
+    @Test
+    fun pointsToFit_winOverTheFallbackCamera() {
+        val fallback = CameraPosition(center = Position(-20.0, 10.0), zoom = 3.0)
+
+        val camera = eventsPaneCamera(
+            fitEvents = listOf(point(1, 52.5, 13.4)),
+            width = 1200.dp,
+            height = 800.dp,
+            fallback = fallback,
+        )
+
+        assertEquals(13.4, camera.center.longitude, 0.0001)
+        assertEquals(52.5, camera.center.latitude, 0.0001)
+        assertEquals(14.0, camera.zoom, 0.0001)
     }
 
     /** The screen y, in dp, of a latitude at [camera], measured from the pane's top. */
