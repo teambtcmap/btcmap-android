@@ -1,6 +1,7 @@
 package org.btcmap.ui
 
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearEasing
@@ -108,6 +109,7 @@ import org.btcmap.ui.map.SearchOverlay
 import org.btcmap.ui.map.platformMapUiOptions
 import org.btcmap.ui.map.rememberSearchResults
 import org.btcmap.ui.map.rememberLocationProvider
+import org.btcmap.ui.map.platformLocationRequest
 import org.btcmap.ui.map.rememberMapAreas
 import org.btcmap.ui.map.rememberReloadedPlace
 import org.btcmap.ui.map.mapObjectsGeoJson
@@ -129,6 +131,7 @@ import org.maplibre.compose.interaction.PointerButton
 import org.maplibre.compose.layers.LocationIndicatorLayer
 import org.maplibre.compose.location.LocationPermission
 import org.maplibre.compose.location.LocationTrackingEffect
+import org.maplibre.compose.location.LocationTrackingStatus
 import org.maplibre.compose.location.rememberLocationState
 import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.map.MapEvent
@@ -246,6 +249,25 @@ fun MapScreen(
         addAsNote = "Save as note",
         viewOnOsm = "View on openstreetmap.org",
         editOnOsm = "Edit on openstreetmap.org",
+    ),
+    /**
+     * The strings of the dialog the location button shows when it cannot
+     * produce a fix, whose reasons are the map's own guess at why.
+     */
+    locationErrorLabels: LocationErrorLabels = LocationErrorLabels(
+        title = "Location unavailable",
+        ok = "OK",
+        denied = "Access to your location was denied. Grant it in the system settings and try again.",
+        disabled = "Location services are turned off. Turn them on and try again.",
+        serviceUnavailable = "The system's location service did not answer.",
+        unsupported = "This device has no location provider that the app can use.",
+        noFix = "No location fix arrived.",
+        reasons = "Possible reasons:\n" +
+            "• the device has no working location source (no GPS, and WiFi scanning " +
+            "is off), so only an approximate network location may be available;\n" +
+            "• the system's location service is not running or has stopped responding;\n" +
+            "• access to your location is blocked in the system settings.",
+        other = { detail -> "Location failed: $detail" },
     ),
     /**
      * Edits the body of the note the sheet is showing, given its id. Null hides
@@ -563,12 +585,56 @@ fun MapScreen(
     // The platform's own location provider: it resolves the Android framework or
     // fused provider, or the desktop portal, and reports an unsupported backend
     // through [locationState] rather than failing. Linux desktop's portal
-    // provider is wrapped so the button can actually obtain a fix.
-    val locationState = rememberLocationState(provider = rememberLocationProvider())
+    // provider is wrapped so the button can actually obtain a fix, and asks for
+    // an unthrottled request because the portal drops a GeoIP machine's only fix
+    // otherwise (see platformLocationRequest).
+    val locationRequest = remember { platformLocationRequest() }
+    val locationState = rememberLocationState(
+        provider = rememberLocationProvider(),
+        request = locationRequest,
+    )
 
     // Set when the user asked for their location but no fix has arrived yet:
     // the tracking effect below moves the camera as soon as one does.
     var recenterToLocation by remember { mutableStateOf(false) }
+
+    // The number of presses of the location button. Each press waits for its own
+    // fix, so a retry never inherits the previous wait, and the failure dialog
+    // belongs to the press that produced it.
+    var locationPresses by remember { mutableStateOf(0) }
+    var locationError by remember { mutableStateOf<LocationFailure?>(null) }
+
+    // A press that produces no fix must not look like a dead button: a GeoClue
+    // with no source, a portal session that died, a service that dropped the
+    // fix. Wait for the fix or the service's verdict, then explain what is
+    // known (see [classifyLocationFailure]).
+    LaunchedEffect(locationPresses, locationState.permission) {
+        if (locationPresses == 0) return@LaunchedEffect
+        // While the permission prompt is open, the clock must not run: the user
+        // may take a while to answer it, and the answer changes what happens
+        // next. The effect restarts when the answer arrives.
+        if (locationState.permission !is LocationPermission.Granted) return@LaunchedEffect
+        withTimeoutOrNull(LOCATION_FIX_TIMEOUT) {
+            snapshotFlow { locationState.lastLocation to locationState.status }
+                .first { (last, status) ->
+                    last != null || status is LocationTrackingStatus.Unavailable
+                }
+        }
+        locationError = classifyLocationFailure(
+            availability = locationState.availability,
+            status = locationState.status,
+            hasLocation = locationState.lastLocation != null,
+        )
+    }
+
+    // A fix that arrives after the dialog opened (a slow GPS, a portal session
+    // that finally answers) is what the user asked for, so the dialog goes away
+    // instead of accusing the service further.
+    LaunchedEffect(locationError) {
+        if (locationError == null) return@LaunchedEffect
+        snapshotFlow { locationState.lastLocation }.first { it != null }
+        locationError = null
+    }
 
     val baseStyle =
         if (styleJson != null) BaseStyle.Json(styleJson) else BaseStyle.Uri(styleUrl)
@@ -1233,6 +1299,14 @@ fun MapScreen(
                 }
                 FilledTonalIconButton(
                     onClick = {
+                        locationError = null
+                        locationPresses++
+                        // A session that ended (refused, timed out, or its portal
+                        // restarted) is restarted, so the button doubles as the
+                        // retry the failure dialog asks for.
+                        if (locationState.status is LocationTrackingStatus.Unavailable) {
+                            locationState.retry()
+                        }
                         if (locationState.permission is LocationPermission.Granted) {
                             val last = locationState.lastLocation
                             if (last == null) {
@@ -1260,6 +1334,16 @@ fun MapScreen(
                 ) {
                     MaterialSymbol(glyph = "my_location", contentDescription = null)
                 }
+            }
+            locationError?.let { failure ->
+                ErrorDialog(
+                    labels = ErrorDialogLabels(
+                        title = locationErrorLabels.title,
+                        ok = locationErrorLabels.ok,
+                    ),
+                    message = locationErrorLabels.message(failure),
+                    onDismiss = { locationError = null },
+                )
             }
             if (placeSheet) shownPlace?.let { place ->
                 PlaceSheet(
@@ -1457,6 +1541,12 @@ private const val MARKER_CLUSTER_MAX_ZOOM = 14.0
 
 /** The zoom the location button moves to, matching the Android map's own. */
 private const val LOCATION_ZOOM = 14.0
+
+/**
+ * How long a press of the location button waits for a fix before the map
+ * explains why none arrived. Long enough for the first fix of a real GPS.
+ */
+private val LOCATION_FIX_TIMEOUT = 15.seconds
 
 /** The id of the user-location layer the puck draws through. */
 private const val LOCATION_INDICATOR_LAYER_ID = "user-location"

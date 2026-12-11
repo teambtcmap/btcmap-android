@@ -126,6 +126,8 @@ data class AppLabels(
     val account: AccountLabels,
     val placeStrings: PlaceSheetStrings,
     val addLocation: org.btcmap.ui.map.AddLocationLabels,
+    /** The dialog the map shows when its location button cannot produce a fix. */
+    val mapLocationError: LocationErrorLabels,
     /** The heading above the map search's OpenStreetMap results group. */
     val searchOpenStreetMap: String,
     /** The map's OpenStreetMap attribution line. */

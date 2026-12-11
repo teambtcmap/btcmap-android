@@ -729,6 +729,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                             },
                             onOpenUrl = { openUrl(it) },
                             addLocationLabels = ADD_LOCATION_LABELS,
+                            locationErrorLabels = LABELS.mapLocationError,
                             mapContextMenuLabels = MAP_CONTEXT_MENU_LABELS,
                             onCopyCoordinates = { copyToClipboard(it) },
                             // A right-click offers the same add-location choices

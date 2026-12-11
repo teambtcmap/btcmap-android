@@ -433,6 +433,17 @@ fun appLabels(
         addEvent = strings["add_event"],
         addNote = strings["add_note"],
     ),
+    mapLocationError = LocationErrorLabels(
+        title = strings["map_location_error_title"],
+        ok = strings["ok"],
+        denied = strings["map_location_error_denied"],
+        disabled = strings["map_location_error_disabled"],
+        serviceUnavailable = strings["map_location_error_unavailable"],
+        unsupported = strings["map_location_error_unsupported"],
+        noFix = strings["map_location_error_no_fix"],
+        reasons = strings["map_location_error_reasons"],
+        other = { detail -> strings.format("map_location_error_other", detail) },
+    ),
     searchOpenStreetMap = strings["search_openstreetmap"],
     osmAttribution = strings["osm_attribution"],
     formatDistance = { meters ->

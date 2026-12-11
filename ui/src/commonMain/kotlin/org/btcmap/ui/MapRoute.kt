@@ -301,6 +301,7 @@ internal fun MapRoute(
         },
         onOpenUrl = { platform.openUrl(it) },
         addLocationLabels = labels.addLocation,
+        locationErrorLabels = labels.mapLocationError,
         noteSheetLabels = labels.noteSheet,
         poiSheetLabels = labels.poiSheet,
         onEditNote = { id, text ->

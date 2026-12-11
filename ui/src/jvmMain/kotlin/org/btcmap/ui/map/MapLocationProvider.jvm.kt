@@ -2,6 +2,7 @@ package org.btcmap.ui.map
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,20 @@ internal actual fun rememberLocationProvider(): LocationProvider {
 
 private fun isLinux(): Boolean =
     System.getProperty("os.name").orEmpty().lowercase().startsWith("linux")
+
+/**
+ * The Linux portal applies `time-threshold` to the very first fix, not only to
+ * the ones after it. A machine with no GPS and no WiFi scanning has a single
+ * source: GeoClue's IP lookup, which answers at once and then never again, so a
+ * one-second threshold (the standard request's minimum interval) drops that
+ * only fix and the session stays silent forever. Asking for no interval at all
+ * is what gets a fix; the other desktops have no such quirk.
+ */
+private val LINUX_LOCATION_REQUEST: LocationRequest =
+    LocationRequest(from = LocationRequest.Standard) { minimumInterval = 0.seconds }
+
+internal actual fun platformLocationRequest(): LocationRequest =
+    if (isLinux()) LINUX_LOCATION_REQUEST else LocationRequest.Standard
 
 /** Wraps the portal provider so its permission request does not probe the portal. */
 private class LinuxLocationProvider(
