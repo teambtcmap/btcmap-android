@@ -343,7 +343,7 @@ internal val EN: Map<String, String> = mapOf(
         "pay" to "Pay",
         "place_link_copied" to "Place link copied to clipboard",
         "place_submitted" to "Place submitted for review",
-        "profile" to "Profile",
+        "profile" to "My account",
         "qr_code" to "QR code",
         "read_more" to "Read more",
         "refresh" to "Refresh",

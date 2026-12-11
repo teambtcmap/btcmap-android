@@ -2,7 +2,6 @@ package org.btcmap.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -296,61 +295,48 @@ fun ProfileScreen(
             },
         )
 
-        else -> Column(modifier = Modifier.fillMaxSize()) {
-            message?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-            ContentColumn(
-                modifier = Modifier.weight(1f),
-                maxWidth = CONTENT_MAX_WIDTH,
-            ) {
-                UserProfileScreen(
-                    state = UserProfileUiState(
-                        username = current.name,
-                        password = formLabels.passwordMask,
-                        labels = profileLabels,
-                    ),
-                    onEditUsername = {
-                        message = null
-                        editing = ProfileEdit.Username
-                    },
-                    onEditPassword = {
-                        message = null
-                        editing = ProfileEdit.Password
-                    },
-                    onOpenSavedPlaces = {
-                        message = null
-                        onShowSavedPlacesChange(true)
-                    },
-                    onOpenSavedAreas = {
-                        message = null
-                        onShowSavedAreasChange(true)
-                    },
-                    onOpenUploadedImages = {
-                        message = null
-                        onShowUploadedImagesChange(true)
-                    },
-                    onOpenMyEvents = {
-                        message = null
-                        onShowMyEventsChange(true)
-                    },
-                    onOpenMyNotes = {
-                        message = null
-                        onShowMyNotesChange(true)
-                    },
-                    onLogOut = {
-                        scope.launch {
-                            logOut(api, db, settings)
-                            onLoggedOut()
-                        }
-                    },
-                )
-            }
-        }
+        else -> UserProfileScreen(
+            state = UserProfileUiState(
+                username = current.name,
+                password = formLabels.passwordMask,
+                labels = profileLabels,
+            ),
+            onEditUsername = {
+                message = null
+                editing = ProfileEdit.Username
+            },
+            onEditPassword = {
+                message = null
+                editing = ProfileEdit.Password
+            },
+            onOpenSavedPlaces = {
+                message = null
+                onShowSavedPlacesChange(true)
+            },
+            onOpenSavedAreas = {
+                message = null
+                onShowSavedAreasChange(true)
+            },
+            onOpenUploadedImages = {
+                message = null
+                onShowUploadedImagesChange(true)
+            },
+            onOpenMyEvents = {
+                message = null
+                onShowMyEventsChange(true)
+            },
+            onOpenMyNotes = {
+                message = null
+                onShowMyNotesChange(true)
+            },
+            onLogOut = {
+                scope.launch {
+                    logOut(api, db, settings)
+                    onLoggedOut()
+                }
+            },
+            message = message,
+        )
     }
 }
 

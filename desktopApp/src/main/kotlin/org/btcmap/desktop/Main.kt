@@ -1533,7 +1533,7 @@ private fun runApp(home: DesktopHome, servicesFuture: CompletableFuture<AppServi
                                     showMyNotes -> PROFILE_LABELS.myNotes
                                     showSavedPlaces -> PROFILE_LABELS.savedPlaces
                                     showSavedAreas -> PROFILE_LABELS.savedAreas
-                                    else -> STRINGS["account"]
+                                    else -> LABELS.profileTitle
                                 },
                                 onBack = {
                                     when {
